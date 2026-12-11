@@ -1,58 +1,64 @@
 {% extends "inventory/layout.html" %}
+{% load static %}
 {% block title %}Stock{% endblock %}
 {% block content %}
 
 <h1 class="mb-4">Stock</h1>
 
-<ul class="nav nav-pills mb-4">
+<ul class="nav nav-pills mb-3">
     {% for loc in locations %}
     <li class="nav-item">
-        <a class="nav-link {% if loc.id == location.id %}active{% endif %}" href="?location={{ loc.id }}">{{ loc.name }}</a>
+        <a class="nav-link {% if loc.id == location.id %}active{% endif %}"
+           href="?location={{ loc.id }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ loc.name }}</a>
     </li>
     {% endfor %}
 </ul>
 
-{% if page_obj %}
-<div class="table-responsive">
-    <table class="table table-hover align-middle">
-        <thead>
-            <tr>
-                <th>Product</th>
-                <th>Colour</th>
-                <th>SKU</th>
-                <th class="text-end">Quantity</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for level in page_obj %}
-            <tr>
-                <td><a href="{% url 'product_detail' level.variant.product.id %}" class="text-decoration-none">{{ level.variant.product.name }}</a></td>
-                <td>{{ level.variant.colour }}</td>
-                <td>{{ level.variant.sku }}</td>
-                <td class="text-end">{{ level.quantity }}</td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-</div>
+<form method="get" data-live-search class="mb-3">
+    <input type="hidden" name="location" value="{{ location.id }}">
+    <input type="search" name="q" value="{{ q }}" class="form-control"
+           placeholder="Search this location by product, colour or SKU" autocomplete="off">
+</form>
 
-{% if page_obj.has_other_pages %}
-<nav class="fixed-bottom bg-body py-3 border-top">
-    <div class="container mt-4 pb-5">
+<div id="results">
+    {% if page_obj %}
+    <div class="table-responsive" style="min-height: 29rem;">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr><th>Product</th><th>Colour</th><th>SKU</th><th class="text-end">Quantity</th></tr>
+            </thead>
+            <tbody>
+                {% for level in page_obj %}
+                <tr>
+                    <td><a href="{% url 'product_detail' level.variant.product.id %}" class="text-decoration-none">{{ level.variant.product.name }}</a></td>
+                    <td>{{ level.variant.colour }}</td>
+                    <td>{{ level.variant.sku }}</td>
+                    <td class="text-end">{{ level.quantity }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page_obj.has_other_pages %}
+    <nav class="sticky-bottom bg-body py-3 border-top">
         <ul class="pagination mb-0 justify-content-center">
             <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
-                <a class="page-link" href="{% if page_obj.has_previous %}?location={{ location.id }}&page={{ page_obj.previous_page_number }}{% else %}#{% endif %}">Previous</a>
+                <a class="page-link" href="{% if page_obj.has_previous %}?{{ querystring }}&page={{ page_obj.previous_page_number }}{% else %}#{% endif %}">Previous</a>
             </li>
             <li class="page-item disabled"><span class="page-link">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span></li>
             <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
-                <a class="page-link" href="{% if page_obj.has_next %}?location={{ location.id }}&page={{ page_obj.next_page_number }}{% else %}#{% endif %}">Next</a>
+                <a class="page-link" href="{% if page_obj.has_next %}?{{ querystring }}&page={{ page_obj.next_page_number }}{% else %}#{% endif %}">Next</a>
             </li>
         </ul>
-    </div>
-</nav>
-{% endif %}
-{% else %}
-<p class="text-muted">No stock at this location yet.</p>
-{% endif %}
+    </nav>
+    {% endif %}
+    {% elif q %}
+    <p class="text-muted">Nothing at this location matches "{{ q }}".</p>
+    {% else %}
+    <p class="text-muted">No stock at this location yet.</p>
+    {% endif %}
+</div>
 
+<script src="{% static 'inventory/live_search.js' %}"></script>
 {% endblock %}

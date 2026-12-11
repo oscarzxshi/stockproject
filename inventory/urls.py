@@ -22,4 +22,5 @@ urlpatterns = [
     path("production/wip/", views.wip, name="production_wip"),
     path("production/<int:batch_id>/", views.batch_detail, name="production_detail"),
     path("production/<int:batch_id>/action/", views.batch_action, name="production_action"),
+    path("api/variants/", views.variant_search, name="variant_search"),
 ]

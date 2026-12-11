@@ -1,10 +1,31 @@
 from django import forms
 from django.forms import formset_factory, inlineformset_factory
+from django.urls import reverse
+from django.utils.html import format_html
 
 from .models import (
     Location, Partner, ProcessStage, Product, ProductionBatch,
     StockMovement, User, Variant,
 )
+
+class VariantSearchWidget(forms.Widget):
+    """A search box that fills a hidden field with the chosen variant's id."""
+
+    def render(self, name, value, attrs=None, renderer=None):
+        label = ""
+        if value and str(value).isdigit():
+            variant = Variant.objects.select_related("product").filter(pk=value).first()
+            label = str(variant) if variant else ""
+        return format_html(
+            '<div class="variant-search position-relative" data-url="{}">'
+            '<input type="text" class="form-control" placeholder="Search by name, colour or SKU" '
+            'autocomplete="off" value="{}">'
+            '<input type="hidden" name="{}" value="{}">'
+            '<div class="variant-results list-group position-absolute w-100 shadow d-none" '
+            'style="z-index: 1050;"></div>'
+            '</div>',
+            reverse("variant_search"), label, name, value or "",
+        )
 
 class ProductForm(forms.ModelForm):
     class Meta:
@@ -39,7 +60,8 @@ class BootstrapMixin:
 
 
 class ReceiveForm(BootstrapMixin, forms.Form):
-    variant = forms.ModelChoiceField(queryset=Variant.objects.select_related("product"))
+    variant = forms.ModelChoiceField(
+        queryset=Variant.objects.select_related("product"), widget=VariantSearchWidget)
     location = forms.ModelChoiceField(queryset=Location.objects.all(), label="Received into")
     quantity = forms.IntegerField(min_value=1)
     reference = forms.CharField(
@@ -48,7 +70,8 @@ class ReceiveForm(BootstrapMixin, forms.Form):
     )
 
 class SaleForm(BootstrapMixin, forms.Form):
-    variant = forms.ModelChoiceField(queryset=Variant.objects.select_related("product"))
+    variant = forms.ModelChoiceField(
+        queryset=Variant.objects.select_related("product"), widget=VariantSearchWidget)
     location = forms.ModelChoiceField(queryset=Location.objects.all(), label="Sold from")
     quantity = forms.IntegerField(min_value=1)
     reference = forms.CharField(max_length=100, required=False)
@@ -57,7 +80,8 @@ class SaleForm(BootstrapMixin, forms.Form):
 class AdjustmentForm(BootstrapMixin, forms.Form):
     DIRECTIONS = [("ADD", "Add stock (found, correction)"), ("REMOVE", "Remove stock (damage, loss)")]
 
-    variant = forms.ModelChoiceField(queryset=Variant.objects.select_related("product"))
+    variant = forms.ModelChoiceField(
+        queryset=Variant.objects.select_related("product"), widget=VariantSearchWidget)
     location = forms.ModelChoiceField(queryset=Location.objects.all())
     direction = forms.ChoiceField(choices=DIRECTIONS)
     quantity = forms.IntegerField(min_value=1)
@@ -65,7 +89,8 @@ class AdjustmentForm(BootstrapMixin, forms.Form):
 
 
 class TransferForm(BootstrapMixin, forms.Form):
-    variant = forms.ModelChoiceField(queryset=Variant.objects.select_related("product"))
+    variant = forms.ModelChoiceField(
+        queryset=Variant.objects.select_related("product"), widget=VariantSearchWidget)
     from_location = forms.ModelChoiceField(queryset=Location.objects.all())
     to_location = forms.ModelChoiceField(queryset=Location.objects.all())
     quantity = forms.IntegerField(min_value=1)
@@ -78,7 +103,8 @@ class TransferForm(BootstrapMixin, forms.Form):
 
 class MovementFilterForm(BootstrapMixin, forms.Form):
     variant = forms.ModelChoiceField(
-        queryset=Variant.objects.select_related("product"), required=False, empty_label="All variants")
+        queryset=Variant.objects.select_related("product"), required=False,
+        widget=VariantSearchWidget)    
     location = forms.ModelChoiceField(
         queryset=Location.objects.all(), required=False, empty_label="All locations")
     type = forms.ChoiceField(
@@ -94,6 +120,7 @@ class BatchForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = ProductionBatch
         fields = ["variant", "planned_quantity", "cloth_used", "output_location", "note"]
+        widgets = {"variant": VariantSearchWidget}
         labels = {
             "variant": "Making (final colour)",
             "cloth_used": "Cloth used (metres)",

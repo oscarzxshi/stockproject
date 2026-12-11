@@ -277,3 +277,14 @@ def wip(request):
              .select_related("batch__variant__product", "stage", "partner")
              .order_by("partner__name", "sent_at"))
     return render(request, "inventory/production_wip.html", {"steps": steps})
+
+@login_required
+def variant_search(request):
+    variants = Variant.objects.select_related("product")
+    for term in request.GET.get("q", "").split():
+        variants = variants.filter(
+            Q(product__name__icontains=term) | Q(colour__icontains=term)
+            | Q(sku__icontains=term) | Q(product__identifier__icontains=term))
+    variants = variants.order_by("product__name", "colour")[:10]
+    return JsonResponse({"results": [
+        {"id": v.id, "label": str(v), "sku": v.sku} for v in variants]})

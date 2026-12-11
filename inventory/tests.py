@@ -1,6 +1,7 @@
 from django.core.exceptions import PermissionDenied
 from django.db import models
 from django.test import TestCase
+from django.urls import reverse
 
 from .models import (
     BatchStep, Location, Partner, ProcessStage, Product, ProductionBatch,
@@ -137,3 +138,20 @@ class ProductionTests(TestCase):
     def test_shop_user_cannot_advance(self):
         with self.assertRaises(PermissionDenied):
             advance_batch(self.batch.id, "send", self.shop_user)
+
+class VariantSearchTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="u", password="x", role="SHOP")
+        shirt = Product.objects.create(
+            name="Oxford Shirt", category="Shirts", standard_wholesale_price=18, identifier="P011")
+        Variant.objects.create(product=shirt, colour="White", sku="P011-WHT")
+        Variant.objects.create(product=shirt, colour="Navy", sku="P011-NAV")
+
+    def test_requires_login(self):
+        response = self.client.get(reverse("variant_search"))
+        self.assertEqual(response.status_code, 302)
+
+    def test_every_word_must_match(self):
+        self.client.login(username="u", password="x")
+        data = self.client.get(reverse("variant_search"), {"q": "oxford white"}).json()
+        self.assertEqual([r["sku"] for r in data["results"]], ["P011-WHT"])

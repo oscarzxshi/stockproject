@@ -10,37 +10,41 @@
     {% endif %}
 </div>
 
-{% if products %}
-<div class="table-responsive">
-    <table class="table table-hover align-middle">
-        <thead>
-            <tr>
-                <th>Name</th>
-                <th>Category</th>
-                <th>Wholesale Price</th>
-                <th>Colours</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for product in products %}
-            <tr class="clickable-row" data-href="{% url 'product_detail' product.id %}">
-                <td>{{ product.name }}</td>
-                <td>{{ product.category }}</td>
-                <td>£{{ product.standard_wholesale_price }}</td>
-                <td>
-                    {% for variant in product.variants.all %}
-                    <span class="badge text-bg-secondary">{{ variant.colour }}</span>
-                    {% endfor %}
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+<form method="get" data-live-search class="mb-3">
+    <input type="search" name="q" value="{{ q }}" class="form-control"
+           placeholder="Search by name, category, colour or SKU" autocomplete="off">
+</form>
+
+<div id="results">
+    {% if products %}
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr><th>Name</th><th>Category</th><th>Wholesale price</th><th>Colours</th></tr>
+            </thead>
+            <tbody>
+                {% for product in products %}
+                <tr class="clickable-row" style="cursor: pointer;" data-href="{% url 'product_detail' product.id %}">
+                    <td><a href="{% url 'product_detail' product.id %}" class="text-decoration-none">{{ product.name }}</a></td>
+                    <td>{{ product.category }}</td>
+                    <td>£{{ product.standard_wholesale_price }}</td>
+                    <td>
+                        {% for variant in product.variants.all %}
+                        <span class="badge text-bg-secondary">{{ variant.colour }}</span>
+                        {% endfor %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% elif q %}
+    <p class="text-muted">No products match "{{ q }}".</p>
+    {% else %}
+    <p class="text-muted">No products yet.</p>
+    {% endif %}
 </div>
-{% else %}
-<p class="text-muted">No products yet.</p>
-{% endif %}
 
+<script src="{% static 'inventory/live_search.js' %}"></script>
 <script src="{% static 'inventory/products.js' %}"></script>
-
 {% endblock %}
