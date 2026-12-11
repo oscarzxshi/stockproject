@@ -1,0 +1,31 @@
+{% extends "inventory/layout.html" %}
+{% block title %}Work in progress{% endblock %}
+{% block content %}
+
+<a href="{% url 'production' %}" class="text-decoration-none">&larr; All batches</a>
+<h1 class="mt-2 mb-4">Work in progress</h1>
+
+{% if steps %}
+{% regroup steps by partner as groups %}
+{% for group in groups %}
+<h5 class="mt-4">{% if group.grouper %}{{ group.grouper }}{% else %}In house{% endif %}</h5>
+<table class="table align-middle">
+    <thead><tr><th>Batch</th><th>Making</th><th>Stage</th><th class="text-end">Pieces</th><th>Since</th></tr></thead>
+    <tbody>
+        {% for s in group.list %}
+        <tr>
+            <td><a href="{% url 'production_detail' s.batch.id %}">#{{ s.batch.id }}</a></td>
+            <td>{{ s.batch.variant }}</td>
+            <td>{{ s.stage }}</td>
+            <td class="text-end">{{ s.quantity_sent }}</td>
+            <td>{{ s.sent_at|date:"d M Y" }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endfor %}
+{% else %}
+<p class="text-muted">Nothing is out with a partner right now.</p>
+{% endif %}
+
+{% endblock %}

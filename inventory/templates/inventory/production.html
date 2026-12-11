@@ -1,0 +1,46 @@
+{% extends "inventory/layout.html" %}
+{% block title %}Production{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="mb-0">Production</h1>
+    <div class="d-flex gap-2">
+        <a href="{% url 'production_wip' %}" class="btn btn-outline-secondary">Work in progress</a>
+        {% if can_edit %}<a href="{% url 'production_new' %}" class="btn btn-primary">New batch</a>{% endif %}
+    </div>
+</div>
+
+<ul class="nav nav-pills mb-4">
+    <li class="nav-item"><a class="nav-link {% if not current %}active{% endif %}" href="?">All</a></li>
+    {% for value, label in statuses %}
+    <li class="nav-item"><a class="nav-link {% if current == value %}active{% endif %}" href="?status={{ value }}">{{ label }}</a></li>
+    {% endfor %}
+</ul>
+
+{% if batches %}
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead><tr><th>#</th><th>Making</th><th>Pieces</th><th>Status</th><th>Where it is now</th><th>Started</th></tr></thead>
+        <tbody>
+            {% for b in batches %}
+            <tr>
+                <td><a href="{% url 'production_detail' b.id %}">#{{ b.id }}</a></td>
+                <td>{{ b.variant }}</td>
+                <td>{{ b.planned_quantity }}</td>
+                <td><span class="badge {{ b.badge_class }}">{{ b.get_status_display }}</span></td>
+                <td>
+                    {% with step=b.current_step %}
+                    {% if step %}{{ step.stage }}{% if step.partner %} &middot; {{ step.partner }}{% endif %} ({{ step.get_status_display }}){% else %}&mdash;{% endif %}
+                    {% endwith %}
+                </td>
+                <td>{{ b.created_at|date:"d M Y" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p class="text-muted">No batches here yet.</p>
+{% endif %}
+
+{% endblock %}

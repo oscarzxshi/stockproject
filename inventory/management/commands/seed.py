@@ -4,7 +4,7 @@ from inventory.services import move_stock
 
 import random
 from django.core.management.base import BaseCommand
-from inventory.models import User, Product, Variant, Location, StockLevel, StockMovement
+from inventory.models import User, Product, Variant, Location, StockLevel, StockMovement, Partner, ProcessStage
 
 
 COLOURS = ["Black", "White", "Navy", "Grey", "Olive"]
@@ -63,4 +63,8 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f"Seeded 2 locations, 10 products, {variant_count} variants, 3 users."
         ))
+        for i, name in enumerate(["Cutting", "Assembly", "Dyeing", "Ironing"], start=1):
+            ProcessStage.objects.get_or_create(name=name, defaults={"default_order": i})
+        for name in ["Sample Assembly Workshop", "Sample Dye Works", "Sample Pressing Co"]:
+            Partner.objects.get_or_create(name=name)
 

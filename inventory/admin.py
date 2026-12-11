@@ -1,6 +1,5 @@
 from django.contrib import admin
-from .models import User, Product, Variant, StockLevel, StockMovement, Location
-
+from .models import Location, Partner, ProcessStage, Product, StockLevel, StockMovement, User, Variant
 # Register your models here.
 
 class VariantInline(admin.TabularInline):
@@ -26,4 +25,5 @@ admin.site.register(Location)
 admin.site.register(User)
 admin.site.register(StockLevel)
 admin.site.register(StockMovement)
-
+admin.site.register(Partner)
+admin.site.register(ProcessStage)

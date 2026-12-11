@@ -46,6 +46,7 @@ class StockMovement(models.Model):
         TRANSFER = "TRANSFER", "transfer"
         SALE = "SALE", "sale"
         ADJUSTMENT = "ADJUSTMENT", "adjustment"
+        PRODUCTION_OUTPUT = "PRODUCTION_OUTPUT", "production output"
 
     type = models.CharField(max_length=50, choices=Type.choices, default=Type.RECEIPT)
 
@@ -57,3 +58,80 @@ class StockMovement(models.Model):
     reference = models.CharField(max_length=100, blank=True)
     timestamp = models.DateTimeField(auto_now_add=True)
 
+class Partner(models.Model):
+    name = models.CharField(max_length=100)
+    contact = models.CharField(max_length=200, blank=True)
+
+    def __str__(self):
+        return self.name
+
+
+class ProcessStage(models.Model):
+    name = models.CharField(max_length=50, unique=True)
+    default_order = models.PositiveSmallIntegerField(default=0)
+    in_default_route = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["default_order", "name"]
+
+    def __str__(self):
+        return self.name
+
+
+class ProductionBatch(models.Model):
+    class Status(models.TextChoices):
+        IN_PROGRESS = "IN_PROGRESS", "In progress"
+        COMPLETED = "COMPLETED", "Completed"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    variant = models.ForeignKey(Variant, on_delete=models.PROTECT, related_name="batches")
+    planned_quantity = models.PositiveIntegerField()
+    cloth_used = models.DecimalField(max_digits=8, decimal_places=1, default=0)
+    output_location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name="batches")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.IN_PROGRESS)
+    note = models.CharField(max_length=200, blank=True)
+    completed_quantity = models.PositiveIntegerField(null=True, blank=True)
+    created_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="batches_created")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def current_step(self):
+        if self.status != self.Status.IN_PROGRESS:
+            return None
+        return next((s for s in self.steps.all() if s.status != BatchStep.Status.DONE), None)
+
+    @property
+    def badge_class(self):
+        return {"IN_PROGRESS": "text-bg-warning", "COMPLETED": "text-bg-success",
+                "CANCELLED": "text-bg-danger"}[self.status]
+
+    def __str__(self):
+        return f"Batch #{self.pk}"
+
+
+class BatchStep(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        IN_PROGRESS = "IN_PROGRESS", "At partner"
+        DONE = "DONE", "Done"
+
+    batch = models.ForeignKey(ProductionBatch, on_delete=models.CASCADE, related_name="steps")
+    order = models.PositiveSmallIntegerField()
+    stage = models.ForeignKey(ProcessStage, on_delete=models.PROTECT)
+    partner = models.ForeignKey(Partner, on_delete=models.PROTECT, null=True, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    quantity_sent = models.PositiveIntegerField(null=True, blank=True)
+    quantity_returned = models.PositiveIntegerField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    returned_at = models.DateTimeField(null=True, blank=True)
+    sent_by = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    received_by = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["order"]
+        constraints = [models.UniqueConstraint(fields=["batch", "order"], name="unique_step_order")]
+
+    @property
+    def badge_class(self):
+        return {"PENDING": "text-bg-secondary", "IN_PROGRESS": "text-bg-warning",
+                "DONE": "text-bg-success"}[self.status]

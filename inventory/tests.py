@@ -1,9 +1,12 @@
-from django.test import TestCase
-from django.db.models import F
+from django.core.exceptions import PermissionDenied
 from django.db import models
-from django.db import IntegrityError, transaction
-from .models import User, Product, Variant, Location, StockLevel, StockMovement
-from .services import move_stock
+from django.test import TestCase
+
+from .models import (
+    BatchStep, Location, Partner, ProcessStage, Product, ProductionBatch,
+    StockLevel, StockMovement, User, Variant,
+)
+from .services import advance_batch, move_stock
 
 # Create your tests here.
 
@@ -87,3 +90,50 @@ class MoveStockTest(TestCase):
             ).aggregate(total=models.Sum("quantity"))["total"] or 0
 
             self.assertEqual(level.quantity, incoming - outgoing)
+
+class ProductionTests(TestCase):
+    def setUp(self):
+        self.warehouse = Location.objects.create(name="Warehouse")
+        self.admin = User.objects.create_user(username="a", password="x", role="ADMIN")
+        self.shop_user = User.objects.create_user(username="s", password="x", role="SHOP")
+        product = Product.objects.create(name="Tee", category="T", standard_wholesale_price=10, identifier="P001")
+        self.variant = Variant.objects.create(product=product, colour="Navy", sku="P001-NAV")
+
+        self.batch = ProductionBatch.objects.create(
+            variant=self.variant, planned_quantity=100,
+            output_location=self.warehouse, created_by=self.admin)
+        cut = ProcessStage.objects.create(name="Cutting")
+        dye = ProcessStage.objects.create(name="Dyeing")
+        works = Partner.objects.create(name="Dye Works")
+        BatchStep.objects.create(batch=self.batch, order=1, stage=cut)
+        BatchStep.objects.create(batch=self.batch, order=2, stage=dye, partner=works)
+
+    def stock(self):
+        row = StockLevel.objects.filter(variant=self.variant, location=self.warehouse).first()
+        return row.quantity if row else 0
+
+    def test_stock_added_only_when_last_step_returns(self):
+        advance_batch(self.batch.id, "send", self.admin)
+        advance_batch(self.batch.id, "receive", self.admin, 98)
+        self.assertEqual(self.stock(), 0)
+
+        advance_batch(self.batch.id, "send", self.admin)
+        self.assertEqual(self.batch.steps.get(order=2).quantity_sent, 98)
+        advance_batch(self.batch.id, "receive", self.admin, 95)
+
+        self.assertEqual(self.stock(), 95)
+        self.batch.refresh_from_db()
+        self.assertEqual(self.batch.status, "COMPLETED")
+
+    def test_cannot_receive_before_sending(self):
+        with self.assertRaises(ValueError):
+            advance_batch(self.batch.id, "receive", self.admin, 10)
+
+    def test_cannot_return_more_than_sent(self):
+        advance_batch(self.batch.id, "send", self.admin)
+        with self.assertRaises(ValueError):
+            advance_batch(self.batch.id, "receive", self.admin, 101)
+
+    def test_shop_user_cannot_advance(self):
+        with self.assertRaises(PermissionDenied):
+            advance_batch(self.batch.id, "send", self.shop_user)

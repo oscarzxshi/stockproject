@@ -42,6 +42,9 @@
                     <li class="nav-item">
                         <a class="nav-link {% if request.resolver_match.url_name == 'history' %}active{% endif %}" href="{% url 'history' %}">History</a>
                     </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if 'production' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'production' %}">Production</a>
+                    </li>
                 </ul>
 
                 {% if user.is_authenticated %}

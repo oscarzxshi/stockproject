@@ -1,0 +1,64 @@
+{% extends "inventory/layout.html" %}
+{% load static %}
+{% block title %}New batch{% endblock %}
+{% block content %}
+
+<h1 class="mb-4">New production batch</h1>
+
+<form method="post">
+    {% csrf_token %}
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h5 class="card-title">Batch</h5>
+            {% for field in form %}
+            <div class="mb-3">
+                <label class="form-label">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="text-danger small">{{ field.errors }}</div>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h5 class="card-title">Route</h5>
+            <p class="text-muted small">Steps run top to bottom. Tick Skip to leave one out, or add steps at the end. Leave Partner as "In house" for work you do yourselves.</p>
+            {{ formset.management_form }}
+            {% if formset.non_form_errors %}<div class="text-danger small mb-2">{{ formset.non_form_errors }}</div>{% endif %}
+
+            <div class="row g-2 mb-1">
+                <div class="col-5"><small class="text-muted">Stage</small></div>
+                <div class="col-5"><small class="text-muted">Partner</small></div>
+                <div class="col-2"><small class="text-muted">Skip</small></div>
+            </div>
+
+            <div id="step-rows">
+                {% for f in formset %}
+                <div class="row g-2 mb-2 align-items-center">
+                    <div class="col-5">{{ f.stage }}</div>
+                    <div class="col-5">{{ f.partner }}</div>
+                    <div class="col-2">{{ f.DELETE }}</div>
+                    {% if f.errors %}<div class="text-danger small">{{ f.errors }}</div>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+
+            <button type="button" id="add-step" class="btn btn-outline-secondary btn-sm mt-2">+ Add a step</button>
+
+            <div id="empty-step-template" class="d-none">
+                <div class="row g-2 mb-2 align-items-center">
+                    <div class="col-5">{{ formset.empty_form.stage }}</div>
+                    <div class="col-5">{{ formset.empty_form.partner }}</div>
+                    <div class="col-2">{{ formset.empty_form.DELETE }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <button type="submit" class="btn btn-primary">Start batch</button>
+</form>
+
+<script src="{% static 'inventory/production_new.js' %}"></script>
+{% endblock %}

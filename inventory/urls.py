@@ -17,4 +17,9 @@ urlpatterns = [
     path("adjust/", views.adjustment, name="adjustment"),
     path("transfer/", views.transfer, name="transfer"),
     path("history/", views.history, name="history"),
+    path("production/", views.production, name="production"),
+    path("production/new/", views.batch_new, name="production_new"),
+    path("production/wip/", views.wip, name="production_wip"),
+    path("production/<int:batch_id>/", views.batch_detail, name="production_detail"),
+    path("production/<int:batch_id>/action/", views.batch_action, name="production_action"),
 ]

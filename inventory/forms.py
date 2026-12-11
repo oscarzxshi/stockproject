@@ -1,7 +1,10 @@
 from django import forms
-from django.forms import inlineformset_factory
-from .models import Product, Variant, Location, StockMovement, User
+from django.forms import formset_factory, inlineformset_factory
 
+from .models import (
+    Location, Partner, ProcessStage, Product, ProductionBatch,
+    StockMovement, User, Variant,
+)
 
 class ProductForm(forms.ModelForm):
     class Meta:
@@ -85,3 +88,26 @@ class MovementFilterForm(BootstrapMixin, forms.Form):
     date_from = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
     date_to = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
 
+class BatchForm(BootstrapMixin, forms.ModelForm):
+    planned_quantity = forms.IntegerField(min_value=1, label="Pieces to make")
+
+    class Meta:
+        model = ProductionBatch
+        fields = ["variant", "planned_quantity", "cloth_used", "output_location", "note"]
+        labels = {
+            "variant": "Making (final colour)",
+            "cloth_used": "Cloth used (metres)",
+            "output_location": "Finished goods go to",
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["variant"].queryset = Variant.objects.select_related("product")
+
+
+class StepForm(BootstrapMixin, forms.Form):
+    stage = forms.ModelChoiceField(queryset=ProcessStage.objects.all())
+    partner = forms.ModelChoiceField(queryset=Partner.objects.all(), required=False, empty_label="In house")
+
+
+StepFormSet = formset_factory(StepForm, extra=0, min_num=1, validate_min=True, can_delete=True)
