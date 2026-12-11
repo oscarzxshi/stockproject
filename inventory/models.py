@@ -1,11 +1,10 @@
-from django.db import models
 from django.contrib.auth.models import AbstractUser
+from django.db import models
 
-# Create your models here.
 
 class User(AbstractUser):
     class Role(models.TextChoices):
-        ADMIN = "ADMIN", "admin"
+        ADMIN = "ADMIN", "Admin"
         WAREHOUSE = "WAREHOUSE", "Warehouse staff"
         SHOP = "SHOP", "Shop staff"
 
@@ -14,31 +13,52 @@ class User(AbstractUser):
     def __str__(self):
         return self.username
 
+
 class Product(models.Model):
     name = models.CharField(max_length=100)
     category = models.CharField(max_length=50)
     standard_wholesale_price = models.DecimalField(max_digits=8, decimal_places=2)
     identifier = models.CharField(max_length=10, unique=True)
+
     def __str__(self):
         return self.name
+
 
 class Variant(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="variants")
     colour = models.CharField(max_length=50)
     sku = models.CharField(max_length=50, unique=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["product", "colour"], name="unique_product_colour"),
+        ]
+
     def __str__(self):
         return f"{self.product.name} - {self.colour}"
-    
+
+
 class Location(models.Model):
-    name = models.CharField(max_length=50)
+    name = models.CharField(max_length=50, unique=True)
+    is_transit = models.BooleanField(default=False)
 
     def __str__(self):
         return self.name
 
+
 class StockLevel(models.Model):
-    variant = models.ForeignKey(Variant, on_delete=models.CASCADE, related_name="stock_level")
-    location = models.ForeignKey(Location, on_delete=models.CASCADE, related_name="stock_level")
+    variant = models.ForeignKey(Variant, on_delete=models.PROTECT, related_name="stock_level")
+    location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name="stock_levels")
     quantity = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["variant", "location"], name="unique_stock_level"),
+        ]
+
+    def __str__(self):
+        return f"{self.variant} @ {self.location}: {self.quantity}"
+
 
 class StockMovement(models.Model):
     class Type(models.TextChoices):
@@ -48,15 +68,67 @@ class StockMovement(models.Model):
         ADJUSTMENT = "ADJUSTMENT", "adjustment"
         PRODUCTION_OUTPUT = "PRODUCTION_OUTPUT", "production output"
 
+    variant = models.ForeignKey(Variant, on_delete=models.PROTECT, related_name="movements")
     type = models.CharField(max_length=50, choices=Type.choices, default=Type.RECEIPT)
-
-    variant = models.ForeignKey(Variant, on_delete=models.CASCADE, related_name="movements")
-    from_location = models.ForeignKey(Location, on_delete=models.CASCADE, related_name="sent", null=True, blank=True)
-    to_location = models.ForeignKey(Location, on_delete=models.CASCADE, related_name="received", null=True, blank=True)
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="movement_created")
-    quantity = models.PositiveIntegerField(default=0)
+    from_location = models.ForeignKey(
+        Location, on_delete=models.PROTECT, related_name="sent", null=True, blank=True)
+    to_location = models.ForeignKey(
+        Location, on_delete=models.PROTECT, related_name="received", null=True, blank=True)
+    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name="movement_created")
+    quantity = models.PositiveIntegerField()
     reference = models.CharField(max_length=100, blank=True)
     timestamp = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.get_type_display()} {self.quantity} x {self.variant}"
+
+
+# ---------- staged transfers ----------
+
+class Transfer(models.Model):
+    class Status(models.TextChoices):
+        REQUESTED = "REQUESTED", "Requested"
+        PICKED = "PICKED", "Picked"
+        IN_TRANSIT = "IN_TRANSIT", "In transit"
+        RECEIVED = "RECEIVED", "Received"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    from_location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name="transfers_out")
+    to_location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name="transfers_in")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.REQUESTED)
+    note = models.CharField(max_length=200, blank=True)
+    created_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="transfers_created")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def badge_class(self):
+        return {
+            "REQUESTED": "text-bg-secondary", "PICKED": "text-bg-info",
+            "IN_TRANSIT": "text-bg-warning", "RECEIVED": "text-bg-success",
+            "CANCELLED": "text-bg-danger",
+        }[self.status]
+
+    def __str__(self):
+        return f"Transfer #{self.pk}"
+
+
+class TransferLine(models.Model):
+    transfer = models.ForeignKey(Transfer, on_delete=models.CASCADE, related_name="lines")
+    variant = models.ForeignKey(Variant, on_delete=models.PROTECT, related_name="transfer_lines")
+    quantity = models.PositiveIntegerField()
+
+
+class TransferEvent(models.Model):
+    transfer = models.ForeignKey(Transfer, on_delete=models.CASCADE, related_name="events")
+    status = models.CharField(max_length=20, choices=Transfer.Status.choices)
+    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name="transfer_events")
+    timestamp = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["timestamp", "id"]
+
+
+# ---------- production ----------
 
 class Partner(models.Model):
     name = models.CharField(max_length=100)

@@ -1,55 +1,52 @@
-from django.core.management.base import BaseCommand
-from inventory.models import Product, Variant, Location, User
-from inventory.services import move_stock
-
 import random
-from django.core.management.base import BaseCommand
-from inventory.models import User, Product, Variant, Location, StockLevel, StockMovement, Partner, ProcessStage
 
+from django.core.management.base import BaseCommand
+
+from inventory.models import (
+    Location, Partner, ProcessStage, Product, StockLevel, StockMovement, User, Variant,
+)
+from inventory.services import move_stock
 
 COLOURS = ["Black", "White", "Navy", "Grey", "Olive"]
 CATEGORIES = ["T-Shirts", "Hoodies", "Jeans", "Jackets", "Shirts"]
+STYLES = ["Basic", "Classic", "Relaxed", "Slim"]
+
+
+def make_user(username, role, **extra):
+    user, created = User.objects.get_or_create(username=username, defaults={"role": role, **extra})
+    if created:
+        user.set_password("password123")
+        user.save()
+    return user
 
 
 class Command(BaseCommand):
     help = "Populate the database with sample data"
 
     def handle(self, *args, **options):
-        # Locations
         warehouse, _ = Location.objects.get_or_create(name="Warehouse")
         shop, _ = Location.objects.get_or_create(name="Shop")
 
-        # Users, one per role
-        admin, _ = User.objects.get_or_create(username="admin", defaults={"role": User.Role.ADMIN})
-        admin.set_password("password123")
-        admin.is_staff = True
-        admin.is_superuser = True
-        admin.save()
+        admin = make_user("admin", User.Role.ADMIN, is_staff=True, is_superuser=True)
+        warehouse_user = make_user("warehouse_staff", User.Role.WAREHOUSE)
+        make_user("shop_staff", User.Role.SHOP)
 
-        warehouse_user, _ = User.objects.get_or_create(username="warehouse_staff", defaults={"role": User.Role.WAREHOUSE})
-        warehouse_user.set_password("password123")
-        warehouse_user.save()
-
-        shop_user, _ = User.objects.get_or_create(username="shop_staff", defaults={"role": User.Role.SHOP})
-        shop_user.set_password("password123")
-        shop_user.save()
-
-        # Products and variants
         variant_count = 0
         for i in range(1, 11):
+            category = random.choice(CATEGORIES)
             product, _ = Product.objects.get_or_create(
                 identifier=f"P{i:03}",
                 defaults={
-                    "name": f"{random.choice(['Basic', 'Classic', 'Relaxed', 'Slim'])} {random.choice(CATEGORIES)[:-1]}",
-                    "category": random.choice(CATEGORIES),
+                    "name": f"{random.choice(STYLES)} {category[:-1]}",
+                    "category": category,
                     "standard_wholesale_price": round(random.uniform(8, 35), 2),
                 },
             )
 
             for colour in random.sample(COLOURS, k=4):
-                sku = f"{product.identifier}-{colour[:3].upper()}"
-                variant, created = Variant.objects.get_or_create(
-                    product=product, colour=colour, defaults={"sku": sku},
+                variant, _ = Variant.objects.get_or_create(
+                    product=product, colour=colour,
+                    defaults={"sku": f"{product.identifier}-{colour[:3].upper()}"},
                 )
                 variant_count += 1
 
@@ -58,13 +55,15 @@ class Command(BaseCommand):
                     move_stock(variant, qty, None, warehouse, StockMovement.Type.RECEIPT, admin)
 
                     transfer_qty = random.randint(5, min(20, qty))
-                    move_stock(variant, transfer_qty, warehouse, shop, StockMovement.Type.TRANSFER, warehouse_user)
+                    move_stock(variant, transfer_qty, warehouse, shop,
+                               StockMovement.Type.TRANSFER, warehouse_user)
 
-        self.stdout.write(self.style.SUCCESS(
-            f"Seeded 2 locations, 10 products, {variant_count} variants, 3 users."
-        ))
-        for i, name in enumerate(["Cutting", "Assembly", "Dyeing", "Ironing"], start=1):
-            ProcessStage.objects.get_or_create(name=name, defaults={"default_order": i})
+        for order, name in enumerate(["Cutting", "Assembly", "Dyeing", "Ironing"], start=1):
+            ProcessStage.objects.get_or_create(name=name, defaults={"default_order": order})
         for name in ["Sample Assembly Workshop", "Sample Dye Works", "Sample Pressing Co"]:
             Partner.objects.get_or_create(name=name)
 
+        self.stdout.write(self.style.SUCCESS(
+            f"Seeded 2 locations, 10 products, {variant_count} variants, 3 users, "
+            "4 stages and 3 partners."
+        ))

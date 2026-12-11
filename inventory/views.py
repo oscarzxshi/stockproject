@@ -6,56 +6,47 @@ from django.contrib.auth.views import LoginView
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Prefetch, Q, Sum
+from django.db.models import Count, Prefetch, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .forms import (
-    AdjustmentForm, BatchForm, MovementFilterForm, ProductForm, ReceiveForm,
-    SaleForm, StepFormSet, TransferForm, VariantFormSet,
+    AdjustHeaderForm, BatchForm, LineFormSet, MovementFilterForm, ProductForm,
+    ReceiveHeaderForm, SaleHeaderForm, StepFormSet, TransferHeaderForm,
+    TransferLineFormSet, VariantFormSet,
 )
 from .models import (
     BatchStep, Location, ProcessStage, Product, ProductionBatch, StockLevel,
-    StockMovement, Variant,
+    StockMovement, Transfer, TransferEvent, Variant,
 )
-from .services import PRODUCTION_ROLES, advance_batch, move_stock
+from .services import (
+    PRODUCTION_ROLES, advance_batch, advance_transfer, available_actions, move_stock,
+)
 
-# Create your views here.
-
-def index(request):
-    return render(request, "inventory/layout.html") 
 
 class StaffLoginView(LoginView):
     template_name = "inventory/login.html"
 
+
+@login_required
+def index(request):
+    return render(request, "inventory/index.html")
+
+
+# ---------- products ----------
+
 @login_required
 def products(request):
-    products = Product.objects.prefetch_related("variants").order_by("category", "name")
-    return render(request, "inventory/products.html", {"products": products})
+    q = request.GET.get("q", "").strip()
+    items = Product.objects.prefetch_related("variants").order_by("category", "name")
+    for term in q.split():
+        items = items.filter(
+            Q(name__icontains=term) | Q(category__icontains=term) | Q(identifier__icontains=term)
+            | Q(variants__colour__icontains=term) | Q(variants__sku__icontains=term))
+    return render(request, "inventory/products.html", {"products": items.distinct(), "q": q})
 
-@login_required
-def add_product(request):
-    if request.user.role not in ("ADMIN", "WAREHOUSE"):
-        messages.error(request, "You don't have permission to add products.")
-        return redirect("products")
-
-    if request.method == "POST":
-        form = ProductForm(request.POST)
-        if form.is_valid():
-            product = form.save()
-            formset = VariantFormSet(request.POST, instance=product)
-            if formset.is_valid():
-                formset.save()
-                messages.success(request, f"{product.name} added.")
-                return redirect("products")
-        else:
-            formset = VariantFormSet(request.POST)
-    else:
-        form = ProductForm()
-        formset = VariantFormSet()
-
-    return render(request, "inventory/add_product.html", {"form": form, "formset": formset})
 
 @login_required
 def product_detail(request, product_id):
@@ -70,9 +61,47 @@ def product_detail(request, product_id):
     )
     return render(request, "inventory/product_detail.html", {"product": product})
 
+
+@login_required
+def add_product(request):
+    if request.user.role not in ("ADMIN", "WAREHOUSE"):
+        messages.error(request, "You don't have permission to add products.")
+        return redirect("products")
+
+    form = ProductForm(request.POST or None)
+    formset = VariantFormSet(request.POST or None)
+
+    if request.method == "POST":
+        form_ok = form.is_valid()
+        formset_ok = formset.is_valid()
+        if form_ok and formset_ok:
+            with transaction.atomic():
+                product = form.save()
+                formset.instance = product
+                formset.save()
+            messages.success(request, f"{product.name} added.")
+            return redirect("products")
+
+    return render(request, "inventory/add_product.html", {"form": form, "formset": formset})
+
+
+@login_required
+def variant_search(request):
+    variants = Variant.objects.select_related("product")
+    for term in request.GET.get("q", "").split():
+        variants = variants.filter(
+            Q(product__name__icontains=term) | Q(colour__icontains=term)
+            | Q(sku__icontains=term) | Q(product__identifier__icontains=term))
+    variants = variants.order_by("product__name", "colour")[:10]
+    return JsonResponse({"results": [
+        {"id": v.id, "label": str(v), "sku": v.sku} for v in variants]})
+
+
+# ---------- stock ----------
+
 @login_required
 def stock(request):
-    locations = Location.objects.order_by("name")
+    locations = Location.objects.order_by("is_transit", "name")
 
     location = None
     location_id = request.GET.get("location", "")
@@ -81,82 +110,172 @@ def stock(request):
     if location is None:
         location = locations.first()
 
+    q = request.GET.get("q", "").strip()
     levels = StockLevel.objects.none()
     if location:
-        levels = (
-            StockLevel.objects.filter(location=location)
-            .select_related("variant__product")
-            .order_by("variant__product__name", "variant__colour")
-        )
+        levels = StockLevel.objects.filter(location=location).select_related("variant__product")
+        for term in q.split():
+            levels = levels.filter(
+                Q(variant__product__name__icontains=term) | Q(variant__colour__icontains=term)
+                | Q(variant__sku__icontains=term) | Q(variant__product__category__icontains=term))
+        levels = levels.order_by("variant__product__name", "variant__colour")
 
     page_obj = Paginator(levels, 20).get_page(request.GET.get("page"))
 
+    params = request.GET.copy()
+    params.pop("page", None)
+
     return render(request, "inventory/stock.html", {
-        "locations": locations,
-        "location": location,
-        "page_obj": page_obj,
+        "locations": locations, "location": location, "page_obj": page_obj,
+        "q": q, "querystring": params.urlencode(),
     })
 
-def _form_page(request, form, title, button):
-    return render(request, "inventory/stock_form.html", {"form": form, "title": title, "button": button})
 
-def _apply(form, **move):
-    """Run move_stock, turning failures into a form error. Returns True on success."""
-    try:
-        move_stock(**move)
-    except ValueError as e:
-        form.add_error(None, str(e))
-    except StockLevel.DoesNotExist:
-        form.add_error(None, "There is no stock of this item at that location.")
-    else:
-        return True
-    return False
+# ---------- sale / receive / adjust: one header plus several item rows ----------
 
-@login_required
-def receive(request):
-    form = ReceiveForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        d = form.cleaned_data
-        if _apply(form, variant=d["variant"], qty=d["quantity"], from_loc=None, to_loc=d["location"],
-                  mtype=StockMovement.Type.RECEIPT, user=request.user, ref=d["reference"]):
-            messages.success(request, f"Received {d['quantity']} x {d['variant']} into {d['location']}.")
-            return redirect("receive")
-    return _form_page(request, form, "Receive stock", "Receive")
+def _sale_move(d):
+    return {"from_loc": d["location"], "to_loc": None,
+            "mtype": StockMovement.Type.SALE, "ref": d["reference"]}
+
+
+def _receive_move(d):
+    return {"from_loc": None, "to_loc": d["location"],
+            "mtype": StockMovement.Type.RECEIPT, "ref": d["reference"]}
+
+
+def _adjust_move(d):
+    adding = d["direction"] == "ADD"
+    return {"from_loc": None if adding else d["location"],
+            "to_loc": d["location"] if adding else None,
+            "mtype": StockMovement.Type.ADJUSTMENT, "ref": d["reason"]}
+
+
+def _lines_view(request, header_class, move_for, title, button, success, url_name):
+    header = header_class(request.POST or None)
+    formset = LineFormSet(request.POST or None, prefix="lines")
+
+    if request.method == "POST":
+        header_ok = header.is_valid()
+        lines_ok = formset.is_valid()
+        if header_ok and lines_ok:
+            lines = [(f.cleaned_data["variant"], f.cleaned_data["quantity"])
+                     for f in formset if f.cleaned_data]
+            try:
+                with transaction.atomic():
+                    for variant, qty in lines:
+                        try:
+                            move_stock(variant=variant, qty=qty, user=request.user,
+                                       **move_for(header.cleaned_data))
+                        except StockLevel.DoesNotExist:
+                            raise ValueError(f"{variant}: no stock at that location.")
+                        except ValueError as e:
+                            raise ValueError(f"{variant}: {e}")
+            except ValueError as e:
+                header.add_error(None, str(e))
+            else:
+                messages.success(request, success.format(n=len(lines)))
+                return redirect(url_name)
+
+    return render(request, "inventory/stock_lines.html",
+                  {"form": header, "formset": formset, "title": title, "button": button})
+
 
 @login_required
 def sale(request):
-    form = SaleForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        d = form.cleaned_data
-        if _apply(form, variant=d["variant"], qty=d["quantity"], from_loc=d["location"], to_loc=None,
-                  mtype=StockMovement.Type.SALE, user=request.user, ref=d["reference"]):
-            messages.success(request, f"Sold {d['quantity']} x {d['variant']}.")
-            return redirect("sale")
-    return _form_page(request, form, "Record a sale", "Record sale")
+    return _lines_view(request, SaleHeaderForm, _sale_move, "Record a sale", "Record sale",
+                       "Sale recorded ({n} items).", "sale")
+
+
+@login_required
+def receive(request):
+    return _lines_view(request, ReceiveHeaderForm, _receive_move, "Receive stock", "Receive",
+                       "Received {n} items.", "receive")
+
 
 @login_required
 def adjustment(request):
-    form = AdjustmentForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        d = form.cleaned_data
-        adding = d["direction"] == "ADD"
-        if _apply(form, variant=d["variant"], qty=d["quantity"],
-                  from_loc=None if adding else d["location"], to_loc=d["location"] if adding else None,
-                  mtype=StockMovement.Type.ADJUSTMENT, user=request.user, ref=d["reason"]):
-            messages.success(request, "Stock adjusted.")
-            return redirect("adjustment")
-    return _form_page(request, form, "Adjust stock", "Save adjustment")
+    return _lines_view(request, AdjustHeaderForm, _adjust_move, "Adjust stock", "Save adjustment",
+                       "Stock adjusted ({n} items).", "adjustment")
+
+
+# ---------- transfers ----------
 
 @login_required
-def transfer(request):
-    form = TransferForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        d = form.cleaned_data
-        if _apply(form, variant=d["variant"], qty=d["quantity"], from_loc=d["from_location"],
-                  to_loc=d["to_location"], mtype=StockMovement.Type.TRANSFER, user=request.user):
-            messages.success(request, f"Moved {d['quantity']} x {d['variant']} to {d['to_location']}.")
-            return redirect("transfer")
-    return _form_page(request, form, "Transfer stock", "Transfer")
+def transfers(request):
+    current = request.GET.get("status", "")
+    qs = (Transfer.objects.select_related("from_location", "to_location", "created_by")
+          .annotate(line_count=Count("lines")).order_by("-created_at"))
+    if current in Transfer.Status.values:
+        qs = qs.filter(status=current)
+    return render(request, "inventory/transfers.html",
+                  {"transfers": qs, "statuses": Transfer.Status.choices, "current": current})
+
+
+@login_required
+def transfer_new(request):
+    header = TransferHeaderForm(request.POST or None)
+    formset = TransferLineFormSet(request.POST or None)
+
+    if request.method == "POST":
+        header_ok = header.is_valid()
+        lines_ok = formset.is_valid()
+        if header_ok and lines_ok:
+            with transaction.atomic():
+                transfer = header.save(commit=False)
+                transfer.created_by = request.user
+                transfer.save()
+                formset.instance = transfer
+                formset.save()
+                TransferEvent.objects.create(
+                    transfer=transfer, status=Transfer.Status.REQUESTED, user=request.user)
+            messages.success(request, f"Transfer #{transfer.pk} requested.")
+            return redirect("transfer_detail", transfer_id=transfer.pk)
+
+    return render(request, "inventory/stock_lines.html", {
+        "form": header, "formset": formset,
+        "title": "New transfer", "button": "Request transfer",
+    })
+
+
+@login_required
+def transfer_detail(request, transfer_id):
+    transfer = get_object_or_404(
+        Transfer.objects.select_related("from_location", "to_location", "created_by")
+        .prefetch_related("lines__variant__product", "events__user"),
+        pk=transfer_id,
+    )
+    return render(request, "inventory/transfer_detail.html",
+                  {"transfer": transfer, "actions": available_actions(transfer, request.user)})
+
+
+@login_required
+@require_POST
+def transfer_status(request, transfer_id):
+    try:
+        new_status = json.loads(request.body).get("status")
+    except (ValueError, AttributeError):
+        return JsonResponse({"error": "Invalid request."}, status=400)
+
+    try:
+        event = advance_transfer(transfer_id, new_status, request.user)
+    except Transfer.DoesNotExist:
+        return JsonResponse({"error": "Transfer not found."}, status=404)
+    except PermissionDenied as e:
+        return JsonResponse({"error": str(e) or "Not allowed."}, status=403)
+    except ValueError as e:
+        return JsonResponse({"error": str(e)}, status=400)
+
+    transfer = event.transfer
+    when = timezone.localtime(event.timestamp)
+    return JsonResponse({
+        "label": transfer.get_status_display(),
+        "badge_class": transfer.badge_class,
+        "actions": available_actions(transfer, request.user),
+        "event": f"{transfer.get_status_display()} by {event.user.username} · {when:%d %b %Y, %H:%M}",
+    })
+
+
+# ---------- movement history ----------
 
 @login_required
 def history(request):
@@ -186,10 +305,11 @@ def history(request):
     params.pop("page", None)
 
     return render(request, "inventory/history.html", {
-        "form": form,
-        "page_obj": page_obj,
-        "querystring": params.urlencode(),
+        "form": form, "page_obj": page_obj, "querystring": params.urlencode(),
     })
+
+
+# ---------- production ----------
 
 @login_required
 def production(request):
@@ -277,14 +397,3 @@ def wip(request):
              .select_related("batch__variant__product", "stage", "partner")
              .order_by("partner__name", "sent_at"))
     return render(request, "inventory/production_wip.html", {"steps": steps})
-
-@login_required
-def variant_search(request):
-    variants = Variant.objects.select_related("product")
-    for term in request.GET.get("q", "").split():
-        variants = variants.filter(
-            Q(product__name__icontains=term) | Q(colour__icontains=term)
-            | Q(sku__icontains=term) | Q(product__identifier__icontains=term))
-    variants = variants.order_by("product__name", "colour")[:10]
-    return JsonResponse({"results": [
-        {"id": v.id, "label": str(v), "sku": v.sku} for v in variants]})

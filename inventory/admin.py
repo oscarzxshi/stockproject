@@ -1,6 +1,24 @@
 from django.contrib import admin
-from .models import Location, Partner, ProcessStage, Product, StockLevel, StockMovement, User, Variant
-# Register your models here.
+from django.contrib.auth.admin import UserAdmin
+
+from .models import (
+    Location, Partner, ProcessStage, Product, ProductionBatch, StockLevel,
+    StockMovement, Transfer, User, Variant,
+)
+
+
+class ReadOnlyAdmin(admin.ModelAdmin):
+    """For tables that only the app's own code should change."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
 
 class VariantInline(admin.TabularInline):
     model = Variant
@@ -18,12 +36,41 @@ class ProductAdmin(admin.ModelAdmin):
 @admin.register(Variant)
 class VariantAdmin(admin.ModelAdmin):
     list_display = ("product", "colour", "sku")
+    list_select_related = ("product",)
     search_fields = ("sku", "product__name")
 
-    
+
+@admin.register(User)
+class StaffUserAdmin(UserAdmin):
+    list_display = ("username", "role", "is_staff", "is_active")
+    fieldsets = UserAdmin.fieldsets + (("Stock Manager", {"fields": ("role",)}),)
+    add_fieldsets = UserAdmin.add_fieldsets + (("Stock Manager", {"fields": ("role",)}),)
+
+
+@admin.register(StockLevel)
+class StockLevelAdmin(ReadOnlyAdmin):
+    list_display = ("variant", "location", "quantity")
+    list_filter = ("location",)
+    list_select_related = ("variant__product", "location")
+
+
+@admin.register(StockMovement)
+class StockMovementAdmin(ReadOnlyAdmin):
+    list_display = ("timestamp", "type", "variant", "from_location", "to_location", "quantity", "user")
+    list_filter = ("type",)
+    list_select_related = ("variant__product", "from_location", "to_location", "user")
+
+
+@admin.register(Transfer)
+class TransferAdmin(ReadOnlyAdmin):
+    list_display = ("id", "from_location", "to_location", "status", "created_at")
+
+
+@admin.register(ProductionBatch)
+class ProductionBatchAdmin(ReadOnlyAdmin):
+    list_display = ("id", "variant", "planned_quantity", "status", "created_at")
+
+
 admin.site.register(Location)
-admin.site.register(User)
-admin.site.register(StockLevel)
-admin.site.register(StockMovement)
 admin.site.register(Partner)
 admin.site.register(ProcessStage)

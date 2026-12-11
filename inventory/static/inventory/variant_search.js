@@ -101,7 +101,10 @@
     }
 
     window.initVariantSearch = function (root) {
-        (root || document).querySelectorAll(".variant-search").forEach(initPicker);
+        (root || document).querySelectorAll(".variant-search").forEach(function (box) {
+            if (box.closest("[data-template]")) return;
+            initPicker(box);
+        });
     };
 
     document.addEventListener("DOMContentLoaded", function () { window.initVariantSearch(); });

@@ -1,0 +1,67 @@
+{% extends "inventory/layout.html" %}
+{% load static %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+
+<h1 class="mb-4">{{ title }}</h1>
+
+<form method="post">
+    {% csrf_token %}
+
+    <div class="card mb-4">
+        <div class="card-body">
+            {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+            {% for field in form %}
+            <div class="mb-3">
+                <label class="form-label">{{ field.label }}</label>
+                {{ field }}
+                {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                {% if field.errors %}<div class="text-danger small">{{ field.errors }}</div>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h5 class="card-title">Items</h5>
+            {{ formset.management_form }}
+            {% if formset.non_form_errors %}<div class="text-danger small mb-2">{{ formset.non_form_errors }}</div>{% endif %}
+
+            <div class="row g-2 mb-1">
+                <div class="col-7"><small class="text-muted">Item</small></div>
+                <div class="col-3"><small class="text-muted">Quantity</small></div>
+            </div>
+
+            <div id="line-rows">
+                {% for f in formset %}
+                <div class="line-row">
+                    <div class="row g-2 mb-2">
+                        <div class="col-7">{{ f.variant }}</div>
+                        <div class="col-3">{{ f.quantity }}</div>
+                        <div class="col-2"><button type="button" class="btn btn-outline-danger w-100 remove-line">Remove</button></div>
+                    </div>
+                    {% if f.errors %}<div class="text-danger small mb-2">{{ f.errors }}</div>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+
+            <button type="button" id="add-line" class="btn btn-outline-secondary btn-sm mt-2">+ Add another item</button>
+
+            <div id="empty-line-template" class="d-none" data-template>
+                <div class="line-row">
+                    <div class="row g-2 mb-2">
+                        <div class="col-7">{{ formset.empty_form.variant }}</div>
+                        <div class="col-3">{{ formset.empty_form.quantity }}</div>
+                        <div class="col-2"><button type="button" class="btn btn-outline-danger w-100 remove-line">Remove</button></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <button type="submit" class="btn btn-primary">{{ button }}</button>
+</form>
+
+<script src="{% static 'inventory/line_rows.js' %}"></script>
+{% endblock %}

@@ -17,54 +17,38 @@
             </button>
 
             <div class="collapse navbar-collapse" id="navLinks">
+                {% if user.is_authenticated %}
                 <ul class="navbar-nav me-auto">
-                    <li class="nav-item">
-                        <a class="nav-link {% if request.resolver_match.url_name == 'index' %}active{% endif %}" href="{% url 'index' %}">Dashboard</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if request.resolver_match.url_name == 'products' or request.resolver_match.url_name == 'product_detail' or request.resolver_match.url_name == 'add_product' %}active{% endif %}" href="{% url 'products' %}">Products</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if request.resolver_match.url_name == 'stock' %}active{% endif %}" href="{% url 'stock' %}">Stock</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if request.resolver_match.url_name == 'receive' %}active{% endif %}" href="{% url 'receive' %}">Receive</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if request.resolver_match.url_name == 'transfers' %}active{% endif %}" href="{% url 'transfer' %}">Transfers</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if request.resolver_match.url_name == 'history' %}active{% endif %}" href="{% url 'sale' %}">Sale</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if request.resolver_match.url_name == 'history' %}active{% endif %}" href="{% url 'adjustment' %}">Adjustment</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if request.resolver_match.url_name == 'history' %}active{% endif %}" href="{% url 'history' %}">History</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if 'production' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'production' %}">Production</a>
-                    </li>
+                    <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'index' %}active{% endif %}" href="{% url 'index' %}">Dashboard</a></li>
+                    <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'products' or request.resolver_match.url_name == 'product_detail' or request.resolver_match.url_name == 'add_product' %}active{% endif %}" href="{% url 'products' %}">Products</a></li>
+                    <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'stock' %}active{% endif %}" href="{% url 'stock' %}">Stock</a></li>
+                    <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'sale' %}active{% endif %}" href="{% url 'sale' %}">Sale</a></li>
+                    <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'receive' %}active{% endif %}" href="{% url 'receive' %}">Receive</a></li>
+                    <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'adjustment' %}active{% endif %}" href="{% url 'adjustment' %}">Adjust</a></li>
+                    <li class="nav-item"><a class="nav-link {% if 'transfer' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'transfers' %}">Transfers</a></li>
+                    <li class="nav-item"><a class="nav-link {% if 'production' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'production' %}">Production</a></li>
+                    <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'history' %}active{% endif %}" href="{% url 'history' %}">History</a></li>
                 </ul>
 
-                {% if user.is_authenticated %}
                 <span class="navbar-text me-3">{{ user.username }} ({{ user.get_role_display }})</span>
                 <form method="post" action="{% url 'logout' %}" class="d-inline">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-outline-light btn-sm">Log out</button>
                 </form>
                 {% else %}
-                <a class="btn btn-outline-light btn-sm" href="{% url 'login' %}">Log in</a>
+                <div class="ms-auto">
+                    <a class="btn btn-outline-light btn-sm" href="{% url 'login' %}">Log in</a>
+                </div>
                 {% endif %}
             </div>
         </div>
     </nav>
 
-    <div class="container mt-4">
+    <div class="container mt-4 pb-5">
         {% for message in messages %}
         <div class="alert alert-{{ message.tags }}">{{ message }}</div>
         {% endfor %}
-        
+
         {% block content %}
         {% endblock %}
     </div>

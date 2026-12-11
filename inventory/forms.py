@@ -5,8 +5,9 @@ from django.utils.html import format_html
 
 from .models import (
     Location, Partner, ProcessStage, Product, ProductionBatch,
-    StockMovement, User, Variant,
+    StockMovement, Transfer, TransferLine, User, Variant,
 )
+
 
 class VariantSearchWidget(forms.Widget):
     """A search box that fills a hidden field with the chosen variant's id."""
@@ -27,6 +28,17 @@ class VariantSearchWidget(forms.Widget):
             reverse("variant_search"), label, name, value or "",
         )
 
+
+class BootstrapMixin:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            is_select = isinstance(field.widget, forms.Select)
+            field.widget.attrs["class"] = "form-select" if is_select else "form-control"
+
+
+# ---------- products ----------
+
 class ProductForm(forms.ModelForm):
     class Meta:
         model = Product
@@ -40,60 +52,61 @@ class ProductForm(forms.ModelForm):
 
 
 VariantFormSet = inlineformset_factory(
-    Product,
-    Variant,
-    fields=["colour", "sku"],
-    extra=1,
-    can_delete=False,
+    Product, Variant, fields=["colour", "sku"], extra=1, can_delete=False,
     widgets={
         "colour": forms.TextInput(attrs={"class": "form-control"}),
         "sku": forms.TextInput(attrs={"class": "form-control"}),
     },
 )
 
-class BootstrapMixin:
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            is_select = isinstance(field.widget, forms.Select)
-            field.widget.attrs["class"] = "form-select" if is_select else "form-control"
 
+# ---------- sale / receive / adjust: a header plus rows of items ----------
 
-class ReceiveForm(BootstrapMixin, forms.Form):
+class LineForm(BootstrapMixin, forms.Form):
     variant = forms.ModelChoiceField(
         queryset=Variant.objects.select_related("product"), widget=VariantSearchWidget)
-    location = forms.ModelChoiceField(queryset=Location.objects.all(), label="Received into")
     quantity = forms.IntegerField(min_value=1)
-    reference = forms.CharField(
-        max_length=100, required=False, label="Reference",
-        help_text="Optional, e.g. a delivery note or supplier order number.",
-    )
 
-class SaleForm(BootstrapMixin, forms.Form):
-    variant = forms.ModelChoiceField(
-        queryset=Variant.objects.select_related("product"), widget=VariantSearchWidget)
-    location = forms.ModelChoiceField(queryset=Location.objects.all(), label="Sold from")
-    quantity = forms.IntegerField(min_value=1)
+
+LineFormSet = formset_factory(LineForm, extra=0, min_num=1, validate_min=True)
+
+
+class SaleHeaderForm(BootstrapMixin, forms.Form):
+    location = forms.ModelChoiceField(
+        queryset=Location.objects.filter(is_transit=False), label="Sold from")
     reference = forms.CharField(max_length=100, required=False)
 
 
-class AdjustmentForm(BootstrapMixin, forms.Form):
+class ReceiveHeaderForm(BootstrapMixin, forms.Form):
+    location = forms.ModelChoiceField(
+        queryset=Location.objects.filter(is_transit=False), label="Received into")
+    reference = forms.CharField(
+        max_length=100, required=False,
+        help_text="Optional, e.g. a delivery note or order number.")
+
+
+class AdjustHeaderForm(BootstrapMixin, forms.Form):
     DIRECTIONS = [("ADD", "Add stock (found, correction)"), ("REMOVE", "Remove stock (damage, loss)")]
 
-    variant = forms.ModelChoiceField(
-        queryset=Variant.objects.select_related("product"), widget=VariantSearchWidget)
-    location = forms.ModelChoiceField(queryset=Location.objects.all())
+    location = forms.ModelChoiceField(
+        queryset=Location.objects.filter(is_transit=False),
+        help_text="Where the stock is being added or removed.")
     direction = forms.ChoiceField(choices=DIRECTIONS)
-    quantity = forms.IntegerField(min_value=1)
     reason = forms.CharField(max_length=100)
 
 
-class TransferForm(BootstrapMixin, forms.Form):
-    variant = forms.ModelChoiceField(
-        queryset=Variant.objects.select_related("product"), widget=VariantSearchWidget)
-    from_location = forms.ModelChoiceField(queryset=Location.objects.all())
-    to_location = forms.ModelChoiceField(queryset=Location.objects.all())
-    quantity = forms.IntegerField(min_value=1)
+# ---------- transfers ----------
+
+class TransferHeaderForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Transfer
+        fields = ["from_location", "to_location", "note"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        places = Location.objects.filter(is_transit=False)
+        self.fields["from_location"].queryset = places
+        self.fields["to_location"].queryset = places
 
     def clean(self):
         data = super().clean()
@@ -101,10 +114,32 @@ class TransferForm(BootstrapMixin, forms.Form):
             raise forms.ValidationError("Choose two different locations.")
         return data
 
+
+class TransferLineForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = TransferLine
+        fields = ["variant", "quantity"]
+        widgets = {"variant": VariantSearchWidget}
+
+    def clean_quantity(self):
+        qty = self.cleaned_data["quantity"]
+        if qty < 1:
+            raise forms.ValidationError("Quantity must be at least 1.")
+        return qty
+
+
+TransferLineFormSet = inlineformset_factory(
+    Transfer, TransferLine, form=TransferLineForm,
+    extra=0, min_num=1, validate_min=True, can_delete=False,
+)
+
+
+# ---------- movement history filter ----------
+
 class MovementFilterForm(BootstrapMixin, forms.Form):
     variant = forms.ModelChoiceField(
         queryset=Variant.objects.select_related("product"), required=False,
-        widget=VariantSearchWidget)    
+        widget=VariantSearchWidget)
     location = forms.ModelChoiceField(
         queryset=Location.objects.all(), required=False, empty_label="All locations")
     type = forms.ChoiceField(
@@ -113,6 +148,9 @@ class MovementFilterForm(BootstrapMixin, forms.Form):
         queryset=User.objects.all(), required=False, empty_label="All users")
     date_from = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
     date_to = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
+
+
+# ---------- production ----------
 
 class BatchForm(BootstrapMixin, forms.ModelForm):
     planned_quantity = forms.IntegerField(min_value=1, label="Pieces to make")
@@ -129,7 +167,7 @@ class BatchForm(BootstrapMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["variant"].queryset = Variant.objects.select_related("product")
+        self.fields["output_location"].queryset = Location.objects.filter(is_transit=False)
 
 
 class StepForm(BootstrapMixin, forms.Form):

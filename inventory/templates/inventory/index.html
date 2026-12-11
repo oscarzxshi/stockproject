@@ -1,0 +1,17 @@
+{% extends "inventory/layout.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+
+<h1 class="mb-2">Stock Manager</h1>
+<p class="text-muted mb-4">Signed in as {{ user.username }} ({{ user.get_role_display }}).</p>
+
+<div class="row g-3">
+    <div class="col-md-4"><a href="{% url 'stock' %}" class="btn btn-outline-primary w-100 py-3">Stock by location</a></div>
+    <div class="col-md-4"><a href="{% url 'products' %}" class="btn btn-outline-primary w-100 py-3">Products</a></div>
+    <div class="col-md-4"><a href="{% url 'sale' %}" class="btn btn-outline-primary w-100 py-3">Record a sale</a></div>
+    <div class="col-md-4"><a href="{% url 'receive' %}" class="btn btn-outline-primary w-100 py-3">Receive stock</a></div>
+    <div class="col-md-4"><a href="{% url 'transfers' %}" class="btn btn-outline-primary w-100 py-3">Transfers</a></div>
+    <div class="col-md-4"><a href="{% url 'production' %}" class="btn btn-outline-primary w-100 py-3">Production</a></div>
+</div>
+
+{% endblock %}

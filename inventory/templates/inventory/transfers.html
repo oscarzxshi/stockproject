@@ -1,0 +1,39 @@
+{% extends "inventory/layout.html" %}
+{% block title %}Transfers{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="mb-0">Transfers</h1>
+    <a href="{% url 'transfer_new' %}" class="btn btn-primary">New transfer</a>
+</div>
+
+<ul class="nav nav-pills mb-4">
+    <li class="nav-item"><a class="nav-link {% if not current %}active{% endif %}" href="?">All</a></li>
+    {% for value, label in statuses %}
+    <li class="nav-item"><a class="nav-link {% if current == value %}active{% endif %}" href="?status={{ value }}">{{ label }}</a></li>
+    {% endfor %}
+</ul>
+
+{% if transfers %}
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead><tr><th>#</th><th>Route</th><th>Items</th><th>Status</th><th>Requested by</th><th>Date</th></tr></thead>
+        <tbody>
+            {% for t in transfers %}
+            <tr>
+                <td><a href="{% url 'transfer_detail' t.id %}">#{{ t.id }}</a></td>
+                <td>{{ t.from_location }} &rarr; {{ t.to_location }}</td>
+                <td>{{ t.line_count }}</td>
+                <td><span class="badge {{ t.badge_class }}">{{ t.get_status_display }}</span></td>
+                <td>{{ t.created_by.username }}</td>
+                <td>{{ t.created_at|date:"d M Y, H:i" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p class="text-muted">No transfers here yet.</p>
+{% endif %}
+
+{% endblock %}
