@@ -1,3 +1,4 @@
+
 document.addEventListener("DOMContentLoaded", function () {
     const box = document.getElementById("transfer-actions");
     const badge = document.getElementById("transfer-status");
@@ -40,10 +41,19 @@ document.addEventListener("DOMContentLoaded", function () {
             body: JSON.stringify({ status: button.dataset.status }),
         })
             .then(function (response) {
-                return response.json().then(function (data) { return { ok: response.ok, data: data }; });
+                return response.text().then(function (text) {
+                    let data = {};
+                    try { data = JSON.parse(text); } catch (e) { /* not JSON */ }
+                    return { ok: response.ok, status: response.status, data: data };
+                });
             })
             .then(function (result) {
-                if (!result.ok) return showError(result.data.error);
+                if (!result.ok) {
+                    return showError(result.data.error ||
+                        (result.status === 403
+                            ? "Request blocked (403). Reload the page and try again."
+                            : "Server error (" + result.status + "). Check the terminal."));
+                }
 
                 badge.textContent = result.data.label;
                 badge.className = "badge fs-6 " + result.data.badge_class;
@@ -54,6 +64,6 @@ document.addEventListener("DOMContentLoaded", function () {
                 item.textContent = result.data.event;
                 history.appendChild(item);
             })
-            .catch(function () { showError("Something went wrong, please try again."); });
+            .catch(function () { showError("Could not reach the server."); });
     });
 });

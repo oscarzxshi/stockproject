@@ -220,16 +220,35 @@ def transfer_new(request):
         header_ok = header.is_valid()
         lines_ok = formset.is_valid()
         if header_ok and lines_ok:
-            with transaction.atomic():
-                transfer = header.save(commit=False)
-                transfer.created_by = request.user
-                transfer.save()
-                formset.instance = transfer
-                formset.save()
-                TransferEvent.objects.create(
-                    transfer=transfer, status=Transfer.Status.REQUESTED, user=request.user)
-            messages.success(request, f"Transfer #{transfer.pk} requested.")
-            return redirect("transfer_detail", transfer_id=transfer.pk)
+            source = header.cleaned_data["from_location"]
+
+            # add up quantities per item, in case the same item is on two rows
+            wanted = {}
+            for f in formset:
+                if f.cleaned_data:
+                    variant = f.cleaned_data["variant"]
+                    wanted[variant] = wanted.get(variant, 0) + f.cleaned_data["quantity"]
+
+            problems = []
+            for variant, qty in wanted.items():
+                have = (StockLevel.objects.filter(variant=variant, location=source)
+                        .values_list("quantity", flat=True).first() or 0)
+                if qty > have:
+                    problems.append(f"{variant}: asked for {qty}, only {have} at {source}.")
+
+            if problems:
+                header.add_error(None, " ".join(problems))
+            else:
+                with transaction.atomic():
+                    transfer = header.save(commit=False)
+                    transfer.created_by = request.user
+                    transfer.save()
+                    formset.instance = transfer
+                    formset.save()
+                    TransferEvent.objects.create(
+                        transfer=transfer, status=Transfer.Status.REQUESTED, user=request.user)
+                messages.success(request, f"Transfer #{transfer.pk} requested.")
+                return redirect("transfer_detail", transfer_id=transfer.pk)
 
     return render(request, "inventory/stock_lines.html", {
         "form": header, "formset": formset,
