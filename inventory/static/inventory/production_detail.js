@@ -7,6 +7,12 @@ document.addEventListener("DOMContentLoaded", function () {
         panel.querySelectorAll("button").forEach(function (b) { b.disabled = disabled; });
     }
 
+    function showError(message) {
+        errorBox.textContent = message;
+        errorBox.classList.remove("d-none");
+        setDisabled(false);
+    }
+
     panel.addEventListener("click", function (event) {
         const button = event.target.closest("button[data-action]");
         if (!button) return;
@@ -14,28 +20,36 @@ document.addEventListener("DOMContentLoaded", function () {
         const action = button.dataset.action;
         if (action === "cancel" && !confirm("Cancel this batch? Nothing has been added to stock yet.")) return;
 
-        const quantity = document.getElementById("quantity");
         errorBox.classList.add("d-none");
+
+        let quantities = null;
+        if (action === "receive") {
+            quantities = {};
+            const inputs = panel.querySelectorAll(".return-qty");
+            for (let i = 0; i < inputs.length; i++) {
+                if (inputs[i].value === "") return showError("Fill in a quantity for every variant.");
+                quantities[inputs[i].dataset.line] = parseInt(inputs[i].value, 10);
+            }
+        }
+
         setDisabled(true);
 
         fetch(panel.dataset.url, {
             method: "POST",
             headers: { "Content-Type": "application/json", "X-CSRFToken": panel.dataset.csrf },
-            body: JSON.stringify({ action: action, quantity: quantity ? quantity.value : null }),
+            body: JSON.stringify({ action: action, quantities: quantities }),
         })
             .then(function (response) {
-                return response.json().then(function (data) { return { ok: response.ok, data: data }; });
+                return response.text().then(function (text) {
+                    let data = {};
+                    try { data = JSON.parse(text); } catch (e) { /* not JSON */ }
+                    return { ok: response.ok, status: response.status, data: data };
+                });
             })
             .then(function (result) {
                 if (result.ok) return window.location.reload();
-                errorBox.textContent = result.data.error;
-                errorBox.classList.remove("d-none");
-                setDisabled(false);
+                showError(result.data.error || "Server error (" + result.status + "). Check the terminal.");
             })
-            .catch(function () {
-                errorBox.textContent = "Something went wrong, please try again.";
-                errorBox.classList.remove("d-none");
-                setDisabled(false);
-            });
+            .catch(function () { showError("Could not reach the server."); });
     });
 });

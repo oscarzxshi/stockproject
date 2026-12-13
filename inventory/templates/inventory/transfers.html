@@ -20,7 +20,7 @@
         <thead><tr><th>#</th><th>Route</th><th>Items</th><th>Status</th><th>Requested by</th><th>Date</th></tr></thead>
         <tbody>
             {% for t in transfers %}
-            <tr>
+            <tr data-href="{% url 'transfer_detail' t.id %}">
                 <td><a href="{% url 'transfer_detail' t.id %}">#{{ t.id }}</a></td>
                 <td>{{ t.from_location }} &rarr; {{ t.to_location }}</td>
                 <td>{{ t.line_count }}</td>

@@ -9,15 +9,19 @@
 {% regroup steps by partner as groups %}
 {% for group in groups %}
 <h5 class="mt-4">{% if group.grouper %}{{ group.grouper }}{% else %}In house{% endif %}</h5>
-<table class="table align-middle">
+<table class="table table-hover align-middle">
     <thead><tr><th>Batch</th><th>Making</th><th>Stage</th><th class="text-end">Pieces</th><th>Since</th></tr></thead>
     <tbody>
         {% for s in group.list %}
-        <tr>
+        <tr data-href="{% url 'production_detail' s.batch.id %}">
             <td><a href="{% url 'production_detail' s.batch.id %}">#{{ s.batch.id }}</a></td>
-            <td>{{ s.batch.variant }}</td>
+            <td>
+                {% for sl in s.lines.all %}
+                <div>{{ sl.batch_line.variant }} &times; {{ sl.quantity_sent }}</div>
+                {% endfor %}
+            </td>
             <td>{{ s.stage }}</td>
-            <td class="text-end">{{ s.quantity_sent }}</td>
+            <td class="text-end">{{ s.total_sent }}</td>
             <td>{{ s.sent_at|date:"d M Y" }}</td>
         </tr>
         {% endfor %}

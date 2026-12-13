@@ -23,10 +23,48 @@
 
     <div class="card mb-4">
         <div class="card-body">
+            <h5 class="card-title">What is being made</h5>
+            {{ line_formset.management_form }}
+            {% if line_formset.non_form_errors %}<div class="text-danger small mb-2">{{ line_formset.non_form_errors }}</div>{% endif %}
+
+            <div class="row g-2 mb-1">
+                <div class="col-7"><small class="text-muted">Variant (final colour)</small></div>
+                <div class="col-3"><small class="text-muted">Pieces</small></div>
+            </div>
+
+            <div id="line-rows">
+                {% for f in line_formset %}
+                <div class="line-row">
+                    <div class="row g-2 mb-2">
+                        <div class="col-7">{{ f.variant }}</div>
+                        <div class="col-3">{{ f.quantity }}</div>
+                        <div class="col-2"><button type="button" class="btn btn-outline-danger w-100 remove-line">Remove</button></div>
+                    </div>
+                    {% if f.errors %}<div class="text-danger small mb-2">{{ f.errors }}</div>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+
+            <button type="button" id="add-line" class="btn btn-outline-secondary btn-sm mt-2">+ Add another variant</button>
+
+            <div id="empty-line-template" class="d-none" data-template>
+                <div class="line-row">
+                    <div class="row g-2 mb-2">
+                        <div class="col-7">{{ line_formset.empty_form.variant }}</div>
+                        <div class="col-3">{{ line_formset.empty_form.quantity }}</div>
+                        <div class="col-2"><button type="button" class="btn btn-outline-danger w-100 remove-line">Remove</button></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-body">
             <h5 class="card-title">Route</h5>
             <p class="text-muted small">Steps run top to bottom. Tick Skip to leave one out, or add steps at the end. Leave Partner as "In house" for work you do yourselves.</p>
-            {{ formset.management_form }}
-            {% if formset.non_form_errors %}<div class="text-danger small mb-2">{{ formset.non_form_errors }}</div>{% endif %}
+            {{ step_formset.management_form }}
+            {% if step_formset.non_form_errors %}<div class="text-danger small mb-2">{{ step_formset.non_form_errors }}</div>{% endif %}
 
             <div class="row g-2 mb-1">
                 <div class="col-5"><small class="text-muted">Stage</small></div>
@@ -35,7 +73,7 @@
             </div>
 
             <div id="step-rows">
-                {% for f in formset %}
+                {% for f in step_formset %}
                 <div class="row g-2 mb-2 align-items-center">
                     <div class="col-5">{{ f.stage }}</div>
                     <div class="col-5">{{ f.partner }}</div>
@@ -49,9 +87,9 @@
 
             <div id="empty-step-template" class="d-none">
                 <div class="row g-2 mb-2 align-items-center">
-                    <div class="col-5">{{ formset.empty_form.stage }}</div>
-                    <div class="col-5">{{ formset.empty_form.partner }}</div>
-                    <div class="col-2">{{ formset.empty_form.DELETE }}</div>
+                    <div class="col-5">{{ step_formset.empty_form.stage }}</div>
+                    <div class="col-5">{{ step_formset.empty_form.partner }}</div>
+                    <div class="col-2">{{ step_formset.empty_form.DELETE }}</div>
                 </div>
             </div>
         </div>
@@ -60,5 +98,6 @@
     <button type="submit" class="btn btn-primary">Start batch</button>
 </form>
 
+<script src="{% static 'inventory/line_rows.js' %}"></script>
 <script src="{% static 'inventory/production_new.js' %}"></script>
 {% endblock %}

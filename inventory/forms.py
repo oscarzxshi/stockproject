@@ -153,14 +153,10 @@ class MovementFilterForm(BootstrapMixin, forms.Form):
 # ---------- production ----------
 
 class BatchForm(BootstrapMixin, forms.ModelForm):
-    planned_quantity = forms.IntegerField(min_value=1, label="Pieces to make")
-
     class Meta:
         model = ProductionBatch
-        fields = ["variant", "planned_quantity", "cloth_used", "output_location", "note"]
-        widgets = {"variant": VariantSearchWidget}
+        fields = ["cloth_used", "output_location", "note"]
         labels = {
-            "variant": "Making (final colour)",
             "cloth_used": "Cloth used (metres)",
             "output_location": "Finished goods go to",
         }
@@ -168,7 +164,6 @@ class BatchForm(BootstrapMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["output_location"].queryset = Location.objects.filter(is_transit=False)
-
 
 class StepForm(BootstrapMixin, forms.Form):
     stage = forms.ModelChoiceField(queryset=ProcessStage.objects.all())

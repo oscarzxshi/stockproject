@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from .models import (
     BatchStep, Location, Partner, ProcessStage, Product, ProductionBatch,
-    StockLevel, StockMovement, Transfer, TransferLine, User, Variant,
+    StockLevel, StockMovement, Transfer, TransferLine, User, Variant, BatchLine
 )
 from .services import advance_batch, advance_transfer, get_transit_location, move_stock
 
@@ -159,42 +159,58 @@ class ProductionTests(TestCase):
         self.shop_user = User.objects.create_user(username="s", password="x", role="SHOP")
         product = Product.objects.create(
             name="Tee", category="T", standard_wholesale_price=10, identifier="P001")
-        self.variant = Variant.objects.create(product=product, colour="Navy", sku="P001-NAV")
+        self.navy = Variant.objects.create(product=product, colour="Navy", sku="P001-NAV")
+        self.grey = Variant.objects.create(product=product, colour="Grey", sku="P001-GRY")
 
         self.batch = ProductionBatch.objects.create(
-            variant=self.variant, planned_quantity=100,
             output_location=self.warehouse, created_by=self.admin)
+        self.navy_line = BatchLine.objects.create(batch=self.batch, variant=self.navy, planned_quantity=60)
+        self.grey_line = BatchLine.objects.create(batch=self.batch, variant=self.grey, planned_quantity=40)
+
         cut = ProcessStage.objects.create(name="Cutting")
         dye = ProcessStage.objects.create(name="Dyeing")
         works = Partner.objects.create(name="Dye Works")
         BatchStep.objects.create(batch=self.batch, order=1, stage=cut)
         BatchStep.objects.create(batch=self.batch, order=2, stage=dye, partner=works)
 
-    def stock(self):
-        row = StockLevel.objects.filter(variant=self.variant, location=self.warehouse).first()
+    def stock(self, variant):
+        row = StockLevel.objects.filter(variant=variant, location=self.warehouse).first()
         return row.quantity if row else 0
 
-    def test_stock_added_only_when_last_step_returns(self):
+    def test_each_variant_is_added_when_last_step_returns(self):
         advance_batch(self.batch.id, "send", self.admin)
-        advance_batch(self.batch.id, "receive", self.admin, 98)
-        self.assertEqual(self.stock(), 0)
+        advance_batch(self.batch.id, "receive", self.admin,
+                      {self.navy_line.id: 58, self.grey_line.id: 39})
+        self.assertEqual(self.stock(self.navy), 0)
 
         advance_batch(self.batch.id, "send", self.admin)
-        self.assertEqual(self.batch.steps.get(order=2).quantity_sent, 98)
-        advance_batch(self.batch.id, "receive", self.admin, 95)
+        step_two = self.batch.steps.get(order=2)
+        self.assertEqual(step_two.lines.get(batch_line=self.navy_line).quantity_sent, 58)
+        self.assertEqual(step_two.lines.get(batch_line=self.grey_line).quantity_sent, 39)
 
-        self.assertEqual(self.stock(), 95)
+        advance_batch(self.batch.id, "receive", self.admin,
+                      {self.navy_line.id: 55, self.grey_line.id: 39})
+        self.assertEqual(self.stock(self.navy), 55)
+        self.assertEqual(self.stock(self.grey), 39)
         self.batch.refresh_from_db()
         self.assertEqual(self.batch.status, "COMPLETED")
 
     def test_cannot_receive_before_sending(self):
         with self.assertRaises(ValueError):
-            advance_batch(self.batch.id, "receive", self.admin, 10)
+            advance_batch(self.batch.id, "receive", self.admin,
+                          {self.navy_line.id: 1, self.grey_line.id: 1})
 
     def test_cannot_return_more_than_sent(self):
         advance_batch(self.batch.id, "send", self.admin)
         with self.assertRaises(ValueError):
-            advance_batch(self.batch.id, "receive", self.admin, 101)
+            advance_batch(self.batch.id, "receive", self.admin,
+                          {self.navy_line.id: 61, self.grey_line.id: 10})
+
+    def test_something_must_come_back(self):
+        advance_batch(self.batch.id, "send", self.admin)
+        with self.assertRaises(ValueError):
+            advance_batch(self.batch.id, "receive", self.admin,
+                          {self.navy_line.id: 0, self.grey_line.id: 0})
 
     def test_shop_user_cannot_advance(self):
         with self.assertRaises(PermissionDenied):

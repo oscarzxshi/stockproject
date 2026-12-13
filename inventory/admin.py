@@ -68,7 +68,7 @@ class TransferAdmin(ReadOnlyAdmin):
 
 @admin.register(ProductionBatch)
 class ProductionBatchAdmin(ReadOnlyAdmin):
-    list_display = ("id", "variant", "planned_quantity", "status", "created_at")
+    list_display = ("id", "status", "output_location", "created_at")
 
 
 admin.site.register(Location)

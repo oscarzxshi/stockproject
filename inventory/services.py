@@ -4,7 +4,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from .models import (
-    BatchStep, Location, ProductionBatch, StockLevel, StockMovement,
+    BatchStep, BatchStepLine, Location, ProductionBatch, StockLevel, StockMovement,
     Transfer, TransferEvent,
 )
 
@@ -100,14 +100,22 @@ def advance_transfer(transfer_id, new_status, user):
     transfer.save(update_fields=["status"])
     return TransferEvent.objects.create(transfer=transfer, status=new_status, user=user)
 
-
 # ---------- production batches ----------
 
 PRODUCTION_ROLES = {"ADMIN", "WAREHOUSE"}
 
 
+def quantities_for_send(batch_lines, steps, step):
+    """How many of each variant go out with this step: {batch_line_id: quantity}."""
+    index = steps.index(step)
+    if index == 0:
+        return {line.id: line.planned_quantity for line in batch_lines}
+    returned = {sl.batch_line_id: sl.quantity_returned for sl in steps[index - 1].lines.all()}
+    return {line.id: returned.get(line.id) or 0 for line in batch_lines}
+
+
 @transaction.atomic
-def advance_batch(batch_id, action, user, quantity=None):
+def advance_batch(batch_id, action, user, quantities=None):
     batch = ProductionBatch.objects.select_for_update().get(pk=batch_id)
 
     if user.role not in PRODUCTION_ROLES:
@@ -120,6 +128,7 @@ def advance_batch(batch_id, action, user, quantity=None):
         batch.save(update_fields=["status"])
         return batch
 
+    batch_lines = list(batch.lines.select_related("variant__product"))
     steps = list(batch.steps.order_by("order"))
     step = next((s for s in steps if s.status != BatchStep.Status.DONE), None)
     if step is None:
@@ -128,8 +137,11 @@ def advance_batch(batch_id, action, user, quantity=None):
     if action == "send":
         if step.status != BatchStep.Status.PENDING:
             raise ValueError("This step has already been sent.")
-        index = steps.index(step)
-        step.quantity_sent = steps[index - 1].quantity_returned if index else batch.planned_quantity
+        to_send = quantities_for_send(batch_lines, steps, step)
+        if sum(to_send.values()) < 1:
+            raise ValueError("There is nothing left to send.")
+        for line in batch_lines:
+            BatchStepLine.objects.create(step=step, batch_line=line, quantity_sent=to_send[line.id])
         step.status = BatchStep.Status.IN_PROGRESS
         step.sent_at = timezone.now()
         step.sent_by = user
@@ -138,9 +150,20 @@ def advance_batch(batch_id, action, user, quantity=None):
     elif action == "receive":
         if step.status != BatchStep.Status.IN_PROGRESS:
             raise ValueError("Send this step out first.")
-        if quantity is None or not 1 <= quantity <= step.quantity_sent:
-            raise ValueError(f"Enter a quantity between 1 and {step.quantity_sent}.")
-        step.quantity_returned = quantity
+        quantities = quantities or {}
+        step_lines = list(step.lines.select_related("batch_line__variant__product"))
+
+        total = 0
+        for sl in step_lines:
+            q = quantities.get(sl.batch_line_id)
+            if q is None or not 0 <= q <= sl.quantity_sent:
+                raise ValueError(f"{sl.batch_line.variant}: enter a number from 0 to {sl.quantity_sent}.")
+            sl.quantity_returned = q
+            total += q
+        if total < 1:
+            raise ValueError("At least one piece must come back. Cancel the batch if everything was lost.")
+
+        BatchStepLine.objects.bulk_update(step_lines, ["quantity_returned"])
         step.status = BatchStep.Status.DONE
         step.returned_at = timezone.now()
         step.received_by = user
@@ -148,10 +171,13 @@ def advance_batch(batch_id, action, user, quantity=None):
 
         if step == steps[-1]:
             batch.status = ProductionBatch.Status.COMPLETED
-            batch.completed_quantity = quantity
-            batch.save(update_fields=["status", "completed_quantity"])
-            move_stock(batch.variant, quantity, None, batch.output_location,
-                       StockMovement.Type.PRODUCTION_OUTPUT, user, ref=f"Batch #{batch.pk}")
+            batch.save(update_fields=["status"])
+            for sl in step_lines:
+                sl.batch_line.completed_quantity = sl.quantity_returned
+                sl.batch_line.save(update_fields=["completed_quantity"])
+                if sl.quantity_returned:
+                    move_stock(sl.batch_line.variant, sl.quantity_returned, None, batch.output_location,
+                               StockMovement.Type.PRODUCTION_OUTPUT, user, ref=f"Batch #{batch.pk}")
     else:
         raise ValueError("Unknown action.")
 

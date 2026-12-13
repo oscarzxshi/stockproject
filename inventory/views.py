@@ -18,11 +18,12 @@ from .forms import (
     TransferLineFormSet, VariantFormSet,
 )
 from .models import (
-    BatchStep, Location, ProcessStage, Product, ProductionBatch, StockLevel,
-    StockMovement, Transfer, TransferEvent, Variant,
+    BatchLine, BatchStep, BatchStepLine, Location, ProcessStage, Product, ProductionBatch,
+    StockLevel, StockMovement, Transfer, TransferEvent, Variant,
 )
 from .services import (
     PRODUCTION_ROLES, advance_batch, advance_transfer, available_actions, move_stock,
+    quantities_for_send,
 )
 
 
@@ -330,11 +331,15 @@ def history(request):
 
 # ---------- production ----------
 
+# ---------- production ----------
+
 @login_required
 def production(request):
     current = request.GET.get("status", "")
-    qs = (ProductionBatch.objects.select_related("variant__product", "created_by")
-          .prefetch_related(Prefetch("steps", queryset=BatchStep.objects.select_related("stage", "partner")))
+    qs = (ProductionBatch.objects.select_related("created_by")
+          .prefetch_related(
+              "lines__variant__product",
+              Prefetch("steps", queryset=BatchStep.objects.select_related("stage", "partner")))
           .order_by("-created_at"))
     if current in ProductionBatch.Status.values:
         qs = qs.filter(status=current)
@@ -352,14 +357,26 @@ def batch_new(request):
 
     if request.method == "POST":
         form = BatchForm(request.POST)
-        formset = StepFormSet(request.POST, prefix="steps")
-        if form.is_valid() and formset.is_valid():
+        line_formset = LineFormSet(request.POST, prefix="lines")
+        step_formset = StepFormSet(request.POST, prefix="steps")
+        valid = [form.is_valid(), line_formset.is_valid(), step_formset.is_valid()]
+
+        if all(valid):
+            # if the same variant is on two rows, add them together
+            wanted = {}
+            for f in line_formset:
+                if f.cleaned_data:
+                    variant = f.cleaned_data["variant"]
+                    wanted[variant] = wanted.get(variant, 0) + f.cleaned_data["quantity"]
+
             with transaction.atomic():
                 batch = form.save(commit=False)
                 batch.created_by = request.user
                 batch.save()
+                for variant, qty in wanted.items():
+                    BatchLine.objects.create(batch=batch, variant=variant, planned_quantity=qty)
                 position = 0
-                for f in formset:
+                for f in step_formset:
                     if not f.cleaned_data or f.cleaned_data.get("DELETE"):
                         continue
                     position += 1
@@ -370,21 +387,37 @@ def batch_new(request):
             return redirect("production_detail", batch_id=batch.pk)
     else:
         form = BatchForm()
-        formset = StepFormSet(prefix="steps", initial=[
+        line_formset = LineFormSet(prefix="lines")
+        step_formset = StepFormSet(prefix="steps", initial=[
             {"stage": s.pk} for s in ProcessStage.objects.filter(in_default_route=True)])
 
-    return render(request, "inventory/production_new.html", {"form": form, "formset": formset})
+    return render(request, "inventory/production_new.html", {
+        "form": form, "line_formset": line_formset, "step_formset": step_formset})
 
 
 @login_required
 def batch_detail(request, batch_id):
     batch = get_object_or_404(
-        ProductionBatch.objects.select_related("variant__product", "output_location", "created_by")
-        .prefetch_related(Prefetch(
-            "steps", queryset=BatchStep.objects.select_related("stage", "partner", "sent_by", "received_by"))),
+        ProductionBatch.objects.select_related("output_location", "created_by")
+        .prefetch_related(
+            "lines__variant__product",
+            Prefetch("steps", queryset=BatchStep.objects.select_related(
+                "stage", "partner", "sent_by", "received_by"
+            ).prefetch_related(Prefetch(
+                "lines", queryset=BatchStepLine.objects.select_related("batch_line__variant__product"))))),
         pk=batch_id)
-    return render(request, "inventory/production_detail.html",
-                  {"batch": batch, "can_act": request.user.role in PRODUCTION_ROLES})
+
+    step = batch.current_step
+    send_rows = []
+    if step and step.status == BatchStep.Status.PENDING:
+        lines = list(batch.lines.all())
+        amounts = quantities_for_send(lines, list(batch.steps.all()), step)
+        send_rows = [{"variant": line.variant, "quantity": amounts[line.id]} for line in lines]
+
+    return render(request, "inventory/production_detail.html", {
+        "batch": batch, "step": step, "send_rows": send_rows,
+        "can_act": request.user.role in PRODUCTION_ROLES,
+    })
 
 
 @login_required
@@ -393,13 +426,13 @@ def batch_action(request, batch_id):
     try:
         data = json.loads(request.body)
         action = data.get("action")
-        raw = data.get("quantity")
-        quantity = int(raw) if raw not in (None, "") else None
+        raw = data.get("quantities")
+        quantities = {int(k): int(v) for k, v in raw.items()} if raw else None
     except (ValueError, TypeError, AttributeError):
         return JsonResponse({"error": "Invalid request."}, status=400)
 
     try:
-        advance_batch(batch_id, action, request.user, quantity)
+        advance_batch(batch_id, action, request.user, quantities)
     except ProductionBatch.DoesNotExist:
         return JsonResponse({"error": "Batch not found."}, status=404)
     except PermissionDenied as e:
@@ -413,6 +446,8 @@ def batch_action(request, batch_id):
 def wip(request):
     steps = (BatchStep.objects
              .filter(status=BatchStep.Status.IN_PROGRESS, batch__status=ProductionBatch.Status.IN_PROGRESS)
-             .select_related("batch__variant__product", "stage", "partner")
+             .select_related("batch", "stage", "partner")
+             .prefetch_related(Prefetch(
+                 "lines", queryset=BatchStepLine.objects.select_related("batch_line__variant__product")))
              .order_by("partner__name", "sent_at"))
     return render(request, "inventory/production_wip.html", {"steps": steps})

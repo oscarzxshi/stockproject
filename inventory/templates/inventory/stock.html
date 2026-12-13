@@ -29,7 +29,7 @@
             </thead>
             <tbody>
                 {% for level in page_obj %}
-                <tr>
+                <tr data-href="{% url 'product_detail' level.variant.product.id %}">
                     <td><a href="{% url 'product_detail' level.variant.product.id %}" class="text-decoration-none">{{ level.variant.product.name }}</a></td>
                     <td>{{ level.variant.colour }}</td>
                     <td>{{ level.variant.sku }}</td>

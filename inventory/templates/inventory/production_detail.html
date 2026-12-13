@@ -10,31 +10,60 @@
     <span class="badge fs-6 {{ batch.badge_class }}">{{ batch.get_status_display }}</span>
 </div>
 <p class="text-muted">
-    {{ batch.variant }} &middot; {{ batch.planned_quantity }} pieces &middot; {{ batch.cloth_used }} m of cloth
+    {{ batch.total_planned }} pieces &middot; {{ batch.cloth_used }} m of cloth
     &middot; started by {{ batch.created_by.username }}{% if batch.note %} &middot; {{ batch.note }}{% endif %}
 </p>
 
 {% if batch.status == 'COMPLETED' %}
-<div class="alert alert-success">{{ batch.completed_quantity }} finished garments were added to {{ batch.output_location }}.</div>
+<div class="alert alert-success">Finished garments were added to {{ batch.output_location }}.</div>
 {% endif %}
+
+<table class="table align-middle mb-4">
+    <thead><tr><th>Variant</th><th class="text-end">Planned</th><th class="text-end">Finished</th></tr></thead>
+    <tbody>
+        {% for line in batch.lines.all %}
+        <tr>
+            <td>{{ line.variant }}</td>
+            <td class="text-end">{{ line.planned_quantity }}</td>
+            <td class="text-end">{% if line.completed_quantity is not None %}{{ line.completed_quantity }}{% else %}&mdash;{% endif %}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
 
 <div id="batch-error" class="alert alert-danger d-none"></div>
 
-{% with step=batch.current_step %}
 {% if can_act and step %}
 <div class="card mb-4">
     <div class="card-body" id="batch-actions" data-url="{% url 'production_action' batch.id %}" data-csrf="{{ csrf_token }}">
         <h5 class="card-title">Next: {{ step.stage }}{% if step.partner %} at {{ step.partner }}{% endif %}</h5>
-        <div class="d-flex flex-wrap gap-2 align-items-end">
+
+        {% if step.status == 'PENDING' %}
+        <p class="text-muted small mb-2">Going out:</p>
+        <ul class="list-unstyled mb-3">
+            {% for r in send_rows %}
+            <li>{{ r.variant }}: <strong>{{ r.quantity }}</strong></li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-muted small mb-2">Enter how many of each came back.</p>
+        {% for sl in step.lines.all %}
+        <div class="row g-2 mb-2 align-items-center">
+            <div class="col-md-6">{{ sl.batch_line.variant }} <small class="text-muted">(sent {{ sl.quantity_sent }})</small></div>
+            <div class="col-md-3">
+                <input type="number" class="form-control return-qty" data-line="{{ sl.batch_line_id }}"
+                       min="0" max="{{ sl.quantity_sent }}" value="{{ sl.quantity_sent }}">
+            </div>
+        </div>
+        {% endfor %}
+        {% endif %}
+
+        <div class="d-flex flex-wrap gap-2 mt-3">
             {% if step.status == 'PENDING' %}
             <button type="button" data-action="send" class="btn btn-primary">
                 {% if step.partner %}Send to {{ step.partner }}{% else %}Start{% endif %}
             </button>
             {% else %}
-            <div>
-                <label class="form-label small mb-0" for="quantity">Pieces back (sent {{ step.quantity_sent }})</label>
-                <input id="quantity" type="number" min="1" max="{{ step.quantity_sent }}" value="{{ step.quantity_sent }}" class="form-control">
-            </div>
             <button type="button" data-action="receive" class="btn btn-primary">Receive back</button>
             {% endif %}
             <button type="button" data-action="cancel" class="btn btn-outline-danger ms-auto">Cancel batch</button>
@@ -42,7 +71,6 @@
     </div>
 </div>
 {% endif %}
-{% endwith %}
 
 <div class="table-responsive">
     <table class="table align-middle">
@@ -54,8 +82,16 @@
                 <td>{{ s.stage }}</td>
                 <td>{{ s.partner|default_if_none:"In house" }}</td>
                 <td><span class="badge {{ s.badge_class }}">{{ s.get_status_display }}</span></td>
-                <td>{% if s.sent_at %}{{ s.quantity_sent }} &middot; {{ s.sent_at|date:"d M, H:i" }}{% endif %}</td>
-                <td>{% if s.returned_at %}{{ s.quantity_returned }} &middot; {{ s.returned_at|date:"d M, H:i" }}{% endif %}</td>
+                <td>
+                    {% for sl in s.lines.all %}<div class="small">{{ sl.batch_line.variant }}: {{ sl.quantity_sent }}</div>{% endfor %}
+                    {% if s.sent_at %}<div class="text-muted small">{{ s.sent_at|date:"d M, H:i" }}</div>{% endif %}
+                </td>
+                <td>
+                    {% if s.returned_at %}
+                    {% for sl in s.lines.all %}<div class="small">{{ sl.batch_line.variant }}: {{ sl.quantity_returned }}</div>{% endfor %}
+                    <div class="text-muted small">{{ s.returned_at|date:"d M, H:i" }}</div>
+                    {% endif %}
+                </td>
             </tr>
             {% endfor %}
         </tbody>

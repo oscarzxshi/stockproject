@@ -156,15 +156,16 @@ class ProductionBatch(models.Model):
         COMPLETED = "COMPLETED", "Completed"
         CANCELLED = "CANCELLED", "Cancelled"
 
-    variant = models.ForeignKey(Variant, on_delete=models.PROTECT, related_name="batches")
-    planned_quantity = models.PositiveIntegerField()
     cloth_used = models.DecimalField(max_digits=8, decimal_places=1, default=0)
     output_location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name="batches")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.IN_PROGRESS)
     note = models.CharField(max_length=200, blank=True)
-    completed_quantity = models.PositiveIntegerField(null=True, blank=True)
     created_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="batches_created")
     created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def total_planned(self):
+        return sum(line.planned_quantity for line in self.lines.all())
 
     @property
     def current_step(self):
@@ -181,6 +182,18 @@ class ProductionBatch(models.Model):
         return f"Batch #{self.pk}"
 
 
+class BatchLine(models.Model):
+    """One variant being made in a batch."""
+    batch = models.ForeignKey(ProductionBatch, on_delete=models.CASCADE, related_name="lines")
+    variant = models.ForeignKey(Variant, on_delete=models.PROTECT, related_name="batch_lines")
+    planned_quantity = models.PositiveIntegerField()
+    completed_quantity = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["batch", "variant"], name="unique_batch_variant")]
+
+
 class BatchStep(models.Model):
     class Status(models.TextChoices):
         PENDING = "PENDING", "Pending"
@@ -192,8 +205,6 @@ class BatchStep(models.Model):
     stage = models.ForeignKey(ProcessStage, on_delete=models.PROTECT)
     partner = models.ForeignKey(Partner, on_delete=models.PROTECT, null=True, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
-    quantity_sent = models.PositiveIntegerField(null=True, blank=True)
-    quantity_returned = models.PositiveIntegerField(null=True, blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
     returned_at = models.DateTimeField(null=True, blank=True)
     sent_by = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
@@ -204,6 +215,30 @@ class BatchStep(models.Model):
         constraints = [models.UniqueConstraint(fields=["batch", "order"], name="unique_step_order")]
 
     @property
+    def total_sent(self):
+        lines = list(self.lines.all())
+        return sum(l.quantity_sent for l in lines) if lines else None
+
+    @property
+    def total_returned(self):
+        lines = list(self.lines.all())
+        if not lines or any(l.quantity_returned is None for l in lines):
+            return None
+        return sum(l.quantity_returned for l in lines)
+
+    @property
     def badge_class(self):
         return {"PENDING": "text-bg-secondary", "IN_PROGRESS": "text-bg-warning",
                 "DONE": "text-bg-success"}[self.status]
+
+
+class BatchStepLine(models.Model):
+    """How many of one variant went out to, and came back from, one step."""
+    step = models.ForeignKey(BatchStep, on_delete=models.CASCADE, related_name="lines")
+    batch_line = models.ForeignKey(BatchLine, on_delete=models.CASCADE, related_name="step_lines")
+    quantity_sent = models.PositiveIntegerField()
+    quantity_returned = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["batch_line_id"]
+        constraints = [models.UniqueConstraint(fields=["step", "batch_line"], name="unique_step_line")]

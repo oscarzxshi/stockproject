@@ -23,10 +23,14 @@
         <thead><tr><th>#</th><th>Making</th><th>Pieces</th><th>Status</th><th>Where it is now</th><th>Started</th></tr></thead>
         <tbody>
             {% for b in batches %}
-            <tr>
+            <tr data-href="{% url 'production_detail' b.id %}">
                 <td><a href="{% url 'production_detail' b.id %}">#{{ b.id }}</a></td>
-                <td>{{ b.variant }}</td>
-                <td>{{ b.planned_quantity }}</td>
+                <td>
+                    {% for line in b.lines.all %}
+                    <div>{{ line.variant }} &times; {{ line.planned_quantity }}</div>
+                    {% endfor %}
+                </td>
+                <td>{{ b.total_planned }}</td>
                 <td><span class="badge {{ b.badge_class }}">{{ b.get_status_display }}</span></td>
                 <td>
                     {% with step=b.current_step %}
