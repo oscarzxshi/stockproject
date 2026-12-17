@@ -1,11 +1,14 @@
 import random
+from datetime import timedelta
 
 from django.core.management.base import BaseCommand
+from django.utils import timezone
 
 from inventory.models import (
-    Location, Partner, ProcessStage, Product, StockLevel, StockMovement, User, Variant,
+    Customer, Location, Partner, ProcessStage, Product, SaleOrder, SaleOrderEvent,
+    SaleOrderLine, StockLevel, StockMovement, User, Variant,
 )
-from inventory.services import move_stock
+from inventory.services import advance_sale_order, move_stock
 
 COLOURS = ["Black", "White", "Navy", "Grey", "Olive"]
 CATEGORIES = ["T-Shirts", "Hoodies", "Jeans", "Jackets", "Shirts"]
@@ -63,7 +66,51 @@ class Command(BaseCommand):
         for name in ["Sample Assembly Workshop", "Sample Dye Works", "Sample Pressing Co"]:
             Partner.objects.get_or_create(name=name)
 
+        order_count = self.seed_sales(warehouse, admin, warehouse_user)
+
         self.stdout.write(self.style.SUCCESS(
             f"Seeded 2 locations, 10 products, {variant_count} variants, 3 users, "
-            "4 stages and 3 partners."
+            f"4 stages, 3 partners and {order_count} sample sales."
         ))
+
+    def seed_sales(self, warehouse, admin, warehouse_user):
+        """A few weeks of sample sales so the dashboard charts have something to show."""
+        if SaleOrder.objects.exists():
+            return 0
+
+        customers = [Customer.objects.get_or_create(
+            name=name, defaults={"phone": "07000 000000", "address": f"{i} Sample Street"})[0]
+            for i, name in enumerate(["Northside Outfitters", "Corner Boutique", "Harbour Workwear"], 1)]
+        variants = list(Variant.objects.filter(stock_level__location=warehouse).distinct())
+        now = timezone.now()
+        made = 0
+
+        for _ in range(24):
+            method = random.choice(["DELIVERY", "PICKUP"])
+            age = timedelta(days=random.randint(0, 55), hours=random.randint(0, 8))
+            order = SaleOrder.objects.create(
+                customer=random.choice(customers), method=method, from_location=warehouse,
+                delivery_address="1 Sample Street" if method == "DELIVERY" else "",
+                created_by=admin)
+            SaleOrderEvent.objects.create(order=order, status="PENDING", user=admin)
+            for variant in random.sample(variants, k=random.randint(1, 3)):
+                SaleOrderLine.objects.create(order=order, variant=variant, quantity=random.randint(1, 4))
+
+            # most orders finish; some stay open so "open orders" has data
+            path = {"DELIVERY": ["PICKED", "DISPATCHED", "DELIVERED"], "PICKUP": ["PICKED", "COLLECTED"]}[method]
+            path = path[:random.choice([0, 1, len(path) - 1, len(path), len(path)])]
+            try:
+                for status in path:
+                    extra = ("DHL", "TRK" + str(order.pk)) if status == "DISPATCHED" else ()
+                    advance_sale_order(order.id, status, warehouse_user, *extra)
+            except ValueError:
+                pass  # ran out of stock: leave the order at the stage it reached
+
+            # spread the history over the past weeks
+            SaleOrder.objects.filter(pk=order.pk).update(created_at=now - age)
+            for step, event in enumerate(order.events.order_by("id")):
+                SaleOrderEvent.objects.filter(pk=event.pk).update(
+                    timestamp=now - age + timedelta(hours=step * 3))
+            made += 1
+
+        return made

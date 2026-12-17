@@ -3,7 +3,7 @@
 {% block content %}
 
 <a href="{% url 'production' %}" class="text-decoration-none">&larr; All batches</a>
-<h1 class="mt-2 mb-4">Work in progress</h1>
+<div class="page-title"><span class="page-icon"><i class="bi bi-scissors"></i></span><div><h1>Work in progress</h1><p class="page-hint">Batches currently out at partners</p></div></div>
 
 {% if steps %}
 {% regroup steps by partner as groups %}

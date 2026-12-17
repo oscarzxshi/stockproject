@@ -12,18 +12,20 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from . import reports
 from .forms import (
     AdjustHeaderForm, BatchForm, LineFormSet, MovementFilterForm, ProductForm,
-    ReceiveHeaderForm, SaleHeaderForm, StepFormSet, TransferHeaderForm,
+    ReceiveHeaderForm, SaleLineFormSet, SaleOrderForm, StepFormSet, TransferHeaderForm,
     TransferLineFormSet, VariantFormSet,
 )
 from .models import (
     BatchLine, BatchStep, BatchStepLine, Location, ProcessStage, Product, ProductionBatch,
-    StockLevel, StockMovement, Transfer, TransferEvent, Variant,
+    Customer, SaleOrder, SaleOrderEvent, StockLevel, StockMovement, Transfer, TransferEvent,
+    Variant,
 )
 from .services import (
-    PRODUCTION_ROLES, advance_batch, advance_transfer, available_actions, move_stock,
-    quantities_for_send,
+    PRODUCTION_ROLES, advance_batch, advance_sale_order, advance_transfer, available_actions,
+    move_stock, quantities_for_send, sale_actions, stock_shortages, wanted_quantities,
 )
 
 
@@ -33,7 +35,13 @@ class StaffLoginView(LoginView):
 
 @login_required
 def index(request):
-    return render(request, "inventory/index.html")
+    data = reports.dashboard()
+    charts = {k: data[k] for k in ("weekly", "open", "top")}
+    return render(request, "inventory/index.html", {
+        "charts": charts, "low_stock": data["low_stock"], "low_stock_limit": data["low_stock_limit"],
+        "summary": data["summary"],
+        "has_sales": any(charts["weekly"]["delivery"]) or any(charts["weekly"]["pickup"]),
+    })
 
 
 # ---------- products ----------
@@ -132,12 +140,7 @@ def stock(request):
     })
 
 
-# ---------- sale / receive / adjust: one header plus several item rows ----------
-
-def _sale_move(d):
-    return {"from_loc": d["location"], "to_loc": None,
-            "mtype": StockMovement.Type.SALE, "ref": d["reference"]}
-
+# ---------- receive / adjust: one header plus several item rows ----------
 
 def _receive_move(d):
     return {"from_loc": None, "to_loc": d["location"],
@@ -151,7 +154,7 @@ def _adjust_move(d):
             "mtype": StockMovement.Type.ADJUSTMENT, "ref": d["reason"]}
 
 
-def _lines_view(request, header_class, move_for, title, button, success, url_name):
+def _lines_view(request, header_class, move_for, title, button, success, url_name, icon, hint):
     header = header_class(request.POST or None)
     formset = LineFormSet(request.POST or None, prefix="lines")
 
@@ -178,25 +181,140 @@ def _lines_view(request, header_class, move_for, title, button, success, url_nam
                 return redirect(url_name)
 
     return render(request, "inventory/stock_lines.html",
-                  {"form": header, "formset": formset, "title": title, "button": button})
-
-
-@login_required
-def sale(request):
-    return _lines_view(request, SaleHeaderForm, _sale_move, "Record a sale", "Record sale",
-                       "Sale recorded ({n} items).", "sale")
+                  {"form": header, "formset": formset, "title": title, "button": button,
+                   "icon": icon, "hint": hint})
 
 
 @login_required
 def receive(request):
     return _lines_view(request, ReceiveHeaderForm, _receive_move, "Receive stock", "Receive",
-                       "Received {n} items.", "receive")
+                       "Received {n} items.", "receive",
+                       "box-arrow-in-down", "Book in a delivery")
 
 
 @login_required
 def adjustment(request):
     return _lines_view(request, AdjustHeaderForm, _adjust_move, "Adjust stock", "Save adjustment",
-                       "Stock adjusted ({n} items).", "adjustment")
+                       "Stock adjusted ({n} items).", "adjustment",
+                       "sliders", "Correct counts, damage, losses")
+
+
+def _stage_response(request, advance, not_found, noun, actions_for, extra_for=None):
+    """Shared JSON endpoint body for moving a transfer or a sale to its next stage."""
+    try:
+        body = json.loads(request.body)
+        if not isinstance(body, dict):
+            raise ValueError
+    except ValueError:
+        return JsonResponse({"error": "Invalid request."}, status=400)
+
+    try:
+        event = advance(body)
+    except not_found:
+        return JsonResponse({"error": f"{noun} not found."}, status=404)
+    except PermissionDenied as e:
+        return JsonResponse({"error": str(e) or "Not allowed."}, status=403)
+    except ValueError as e:
+        return JsonResponse({"error": str(e) or "Invalid request."}, status=400)
+
+    obj = event.transfer if hasattr(event, "transfer") else event.order
+    when = timezone.localtime(event.timestamp)
+    data = {
+        "label": obj.get_status_display(),
+        "badge_class": obj.badge_class,
+        "actions": actions_for(obj, request.user),
+        "steps": obj.steps,
+        "event": f"{obj.get_status_display()} by {event.user.username} \u00b7 {when:%d %b %Y, %H:%M}",
+    }
+    if extra_for:
+        data.update(extra_for(obj))
+    return JsonResponse(data)
+
+
+# ---------- sales: orders delivered by a third party or collected by the customer ----------
+
+@login_required
+def sales(request):
+    status = request.GET.get("status", "")
+    method = request.GET.get("method", "")
+    qs = (SaleOrder.objects.select_related("customer", "from_location", "created_by")
+          .annotate(line_count=Count("lines")).order_by("-created_at"))
+    if status in SaleOrder.Status.values:
+        qs = qs.filter(status=status)
+    if method in SaleOrder.Method.values:
+        qs = qs.filter(method=method)
+    return render(request, "inventory/sales.html", {
+        "orders": qs, "statuses": SaleOrder.Status.choices, "methods": SaleOrder.Method.choices,
+        "current_status": status, "current_method": method,
+    })
+
+
+@login_required
+def sale_new(request):
+    header = SaleOrderForm(request.POST or None)
+    formset = SaleLineFormSet(request.POST or None)
+
+    if request.method == "POST":
+        header_ok = header.is_valid()
+        lines_ok = formset.is_valid()
+        if header_ok and lines_ok:
+            source = header.cleaned_data["from_location"]
+
+            problems = stock_shortages(source, wanted_quantities(formset))
+
+            if problems:
+                header.add_error(None, " ".join(problems))
+            else:
+                d = header.cleaned_data
+                with transaction.atomic():
+                    customer = d["customer"]
+                    if not customer:
+                        customer = Customer.objects.create(
+                            name=d["new_customer_name"].strip(), phone=d["new_customer_phone"],
+                            address=d["delivery_address"])
+                    order = header.save(commit=False)
+                    order.customer = customer
+                    order.created_by = request.user
+                    if order.method == SaleOrder.Method.DELIVERY:
+                        order.delivery_address = order.delivery_address.strip() or customer.address
+                    else:
+                        order.delivery_address = ""
+                    order.save()
+                    formset.instance = order
+                    formset.save()
+                    SaleOrderEvent.objects.create(
+                        order=order, status=SaleOrder.Status.PENDING, user=request.user)
+                messages.success(request, f"Sale #{order.pk} created.")
+                return redirect("sale_detail", order_id=order.pk)
+
+    return render(request, "inventory/stock_lines.html", {
+        "form": header, "formset": formset, "title": "New sale", "button": "Create sale",
+        "icon": "plus-circle", "hint": "Start an order for a customer",
+    })
+
+
+@login_required
+def sale_detail(request, order_id):
+    order = get_object_or_404(
+        SaleOrder.objects.select_related("customer", "from_location", "created_by")
+        .prefetch_related("lines__variant__product", "events__user"),
+        pk=order_id,
+    )
+    return render(request, "inventory/sale_detail.html",
+                  {"order": order, "actions": sale_actions(order, request.user)})
+
+
+@login_required
+@require_POST
+def sale_status(request, order_id):
+    return _stage_response(
+        request,
+        lambda body: advance_sale_order(
+            order_id, body.get("status"), request.user,
+            str(body.get("carrier_name") or ""), str(body.get("tracking_number") or "")),
+        SaleOrder.DoesNotExist, "Sale", sale_actions,
+        extra_for=lambda order: {"carrier": order.carrier_summary},
+    )
 
 
 # ---------- transfers ----------
@@ -223,19 +341,7 @@ def transfer_new(request):
         if header_ok and lines_ok:
             source = header.cleaned_data["from_location"]
 
-            # add up quantities per item, in case the same item is on two rows
-            wanted = {}
-            for f in formset:
-                if f.cleaned_data:
-                    variant = f.cleaned_data["variant"]
-                    wanted[variant] = wanted.get(variant, 0) + f.cleaned_data["quantity"]
-
-            problems = []
-            for variant, qty in wanted.items():
-                have = (StockLevel.objects.filter(variant=variant, location=source)
-                        .values_list("quantity", flat=True).first() or 0)
-                if qty > have:
-                    problems.append(f"{variant}: asked for {qty}, only {have} at {source}.")
+            problems = stock_shortages(source, wanted_quantities(formset))
 
             if problems:
                 header.add_error(None, " ".join(problems))
@@ -254,6 +360,7 @@ def transfer_new(request):
     return render(request, "inventory/stock_lines.html", {
         "form": header, "formset": formset,
         "title": "New transfer", "button": "Request transfer",
+        "icon": "arrow-left-right", "hint": "Move stock between locations",
     })
 
 
@@ -271,28 +378,11 @@ def transfer_detail(request, transfer_id):
 @login_required
 @require_POST
 def transfer_status(request, transfer_id):
-    try:
-        new_status = json.loads(request.body).get("status")
-    except (ValueError, AttributeError):
-        return JsonResponse({"error": "Invalid request."}, status=400)
-
-    try:
-        event = advance_transfer(transfer_id, new_status, request.user)
-    except Transfer.DoesNotExist:
-        return JsonResponse({"error": "Transfer not found."}, status=404)
-    except PermissionDenied as e:
-        return JsonResponse({"error": str(e) or "Not allowed."}, status=403)
-    except ValueError as e:
-        return JsonResponse({"error": str(e)}, status=400)
-
-    transfer = event.transfer
-    when = timezone.localtime(event.timestamp)
-    return JsonResponse({
-        "label": transfer.get_status_display(),
-        "badge_class": transfer.badge_class,
-        "actions": available_actions(transfer, request.user),
-        "event": f"{transfer.get_status_display()} by {event.user.username} · {when:%d %b %Y, %H:%M}",
-    })
+    return _stage_response(
+        request,
+        lambda body: advance_transfer(transfer_id, body.get("status"), request.user),
+        Transfer.DoesNotExist, "Transfer", available_actions,
+    )
 
 
 # ---------- movement history ----------

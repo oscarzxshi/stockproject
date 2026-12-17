@@ -14,7 +14,10 @@ urlpatterns = [
     path("stock/", views.stock, name="stock"),
     path("history/", views.history, name="history"),
 
-    path("sale/", views.sale, name="sale"),
+    path("sales/", views.sales, name="sales"),
+    path("sales/new/", views.sale_new, name="sale_new"),
+    path("sales/<int:order_id>/", views.sale_detail, name="sale_detail"),
+    path("sales/<int:order_id>/status/", views.sale_status, name="sale_status"),
     path("receive/", views.receive, name="receive"),
     path("adjust/", views.adjustment, name="adjustment"),
 

@@ -3,7 +3,7 @@
 {% block title %}New batch{% endblock %}
 {% block content %}
 
-<h1 class="mb-4">New production batch</h1>
+<div class="page-title"><span class="page-icon"><i class="bi bi-scissors"></i></span><div><h1>New production batch</h1><p class="page-hint">Choose what to make and the route</p></div></div>
 
 <form method="post">
     {% csrf_token %}

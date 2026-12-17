@@ -2,8 +2,8 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
 from .models import (
-    Location, Partner, ProcessStage, Product, ProductionBatch, StockLevel,
-    StockMovement, Transfer, User, Variant,
+    Customer, Location, Partner, ProcessStage, Product, ProductionBatch, SaleOrder,
+    StockLevel, StockMovement, Transfer, User, Variant,
 )
 
 
@@ -71,6 +71,12 @@ class ProductionBatchAdmin(ReadOnlyAdmin):
     list_display = ("id", "status", "output_location", "created_at")
 
 
+@admin.register(SaleOrder)
+class SaleOrderAdmin(ReadOnlyAdmin):
+    list_display = ("id", "customer", "method", "status", "from_location", "created_at")
+
+
+admin.site.register(Customer)
 admin.site.register(Location)
 admin.site.register(Partner)
 admin.site.register(ProcessStage)

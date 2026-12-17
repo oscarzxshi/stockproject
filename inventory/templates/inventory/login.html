@@ -1,9 +1,11 @@
 {% extends "inventory/layout.html" %}
 {% block title %}Login{% endblock %}
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-4">
-        <h2 class="mb-4">Log in</h2>
+<div class="row justify-content-center mt-5">
+    <div class="col-md-5 col-lg-4">
+        <div class="card"><div class="card-body p-4">
+        <div class="page-title"><span class="page-icon"><i class="bi bi-box-seam"></i></span>
+            <div><h1>Stock Manager</h1><p class="page-hint">Staff sign in</p></div></div>
         <form method="post">
             {% csrf_token %}
             {% if form.errors %}
@@ -19,6 +21,7 @@
             </div>
             <button type="submit" class="btn btn-primary w-100">Log in</button>
         </form>
+        </div></div>
     </div>
 </div>
 {% endblock %}

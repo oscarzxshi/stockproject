@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from .models import (
     BatchStep, BatchStepLine, Location, ProductionBatch, StockLevel, StockMovement,
-    Transfer, TransferEvent,
+    SaleOrder, SaleOrderEvent, Transfer, TransferEvent,
 )
 
 
@@ -36,6 +36,27 @@ def move_stock(variant, qty, from_loc, to_loc, mtype, user, ref=""):
 
 
 # ---------- staged transfers ----------
+
+def wanted_quantities(formset):
+    """Total quantity asked for per variant, in case an item is on two rows."""
+    wanted = {}
+    for f in formset:
+        if f.cleaned_data:
+            variant = f.cleaned_data["variant"]
+            wanted[variant] = wanted.get(variant, 0) + f.cleaned_data["quantity"]
+    return wanted
+
+
+def stock_shortages(location, wanted):
+    """Messages for every item that has less stock at `location` than asked for."""
+    problems = []
+    for variant, qty in wanted.items():
+        have = (StockLevel.objects.filter(variant=variant, location=location)
+                .values_list("quantity", flat=True).first() or 0)
+        if qty > have:
+            problems.append(f"{variant}: asked for {qty}, only {have} at {location}.")
+    return problems
+
 
 TRANSITIONS = {
     "REQUESTED": ["PICKED", "CANCELLED"],
@@ -99,6 +120,83 @@ def advance_transfer(transfer_id, new_status, user):
     transfer.status = new_status
     transfer.save(update_fields=["status"])
     return TransferEvent.objects.create(transfer=transfer, status=new_status, user=user)
+
+# ---------- sale orders ----------
+# Stock only leaves when the goods physically go: handed to the carrier, or collected.
+
+SALE_TRANSITIONS = {
+    "DELIVERY": {
+        "PENDING": ["PICKED", "CANCELLED"],
+        "PICKED": ["DISPATCHED", "CANCELLED"],
+        "DISPATCHED": ["DELIVERED"],
+        "DELIVERED": [],
+        "CANCELLED": [],
+    },
+    "PICKUP": {
+        "PENDING": ["PICKED", "CANCELLED"],
+        "PICKED": ["COLLECTED", "CANCELLED"],
+        "COLLECTED": [],
+        "CANCELLED": [],
+    },
+}
+
+SALE_ROLES = {
+    "PICKED": {"ADMIN", "WAREHOUSE", "SHOP"},
+    "DISPATCHED": {"ADMIN", "WAREHOUSE"},
+    "DELIVERED": {"ADMIN", "WAREHOUSE", "SHOP"},
+    "COLLECTED": {"ADMIN", "WAREHOUSE", "SHOP"},
+    "CANCELLED": {"ADMIN", "WAREHOUSE", "SHOP"},
+}
+
+SALE_ACTION_LABELS = {
+    "PICKED": "Mark as picked", "DISPATCHED": "Hand to carrier",
+    "DELIVERED": "Confirm delivered", "COLLECTED": "Confirm collected",
+    "CANCELLED": "Cancel order",
+}
+
+
+def sale_actions(order, user):
+    return [
+        {"status": s, "label": SALE_ACTION_LABELS[s]}
+        for s in SALE_TRANSITIONS[order.method][order.status]
+        if user.role in SALE_ROLES[s]
+    ]
+
+
+@transaction.atomic
+def advance_sale_order(order_id, new_status, user, carrier_name="", tracking_number=""):
+    order = SaleOrder.objects.select_for_update().get(pk=order_id)
+
+    if new_status not in SALE_TRANSITIONS[order.method].get(order.status, []):
+        raise ValueError(
+            f"A {order.get_status_display().lower()} order can't be moved to {new_status}.")
+    if user.role not in SALE_ROLES[new_status]:
+        raise PermissionDenied("Your role can't do this step.")
+
+    fields = ["status"]
+    if new_status == "DISPATCHED":
+        carrier_name = (carrier_name or "").strip()
+        if not carrier_name:
+            raise ValueError("Enter the carrier's name before handing the goods over.")
+        order.carrier_name = carrier_name
+        order.tracking_number = (tracking_number or "").strip()
+        fields += ["carrier_name", "tracking_number"]
+
+    if new_status in ("DISPATCHED", "COLLECTED"):
+        verb = "dispatched" if new_status == "DISPATCHED" else "collected"
+        for line in order.lines.select_related("variant__product"):
+            try:
+                move_stock(line.variant, line.quantity, order.from_location, None,
+                           StockMovement.Type.SALE, user, ref=f"Sale #{order.pk} {verb}")
+            except StockLevel.DoesNotExist:
+                raise ValueError(f"{line.variant}: no stock at {order.from_location}.")
+            except ValueError as e:
+                raise ValueError(f"{line.variant}: {e}")
+
+    order.status = new_status
+    order.save(update_fields=fields)
+    return SaleOrderEvent.objects.create(order=order, status=new_status, user=user)
+
 
 # ---------- production batches ----------
 

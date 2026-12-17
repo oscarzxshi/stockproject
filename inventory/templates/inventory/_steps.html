@@ -1,0 +1,5 @@
+<ol id="stage-steps" class="steps">
+    {% for s in steps %}
+    <li class="step step-{{ s.state }}"><span class="step-dot">{% if s.state == "done" %}&#10003;{% else %}{{ forloop.counter }}{% endif %}</span><span class="step-label">{{ s.label }}</span></li>
+    {% endfor %}
+</ol>

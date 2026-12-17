@@ -1,0 +1,46 @@
+{% extends "inventory/layout.html" %}
+{% block title %}Sales{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="page-title"><span class="page-icon"><i class="bi bi-receipt"></i></span><div><h1>Sales</h1><p class="page-hint">Orders for delivery or pickup</p></div></div>
+    <a href="{% url 'sale_new' %}" class="btn btn-primary">New sale</a>
+</div>
+
+<ul class="nav nav-pills mb-2">
+    <li class="nav-item"><a class="nav-link {% if not current_status %}active{% endif %}" href="?{% if current_method %}method={{ current_method }}{% endif %}">All statuses</a></li>
+    {% for value, label in statuses %}
+    <li class="nav-item"><a class="nav-link {% if current_status == value %}active{% endif %}" href="?status={{ value }}{% if current_method %}&method={{ current_method }}{% endif %}">{{ label }}</a></li>
+    {% endfor %}
+</ul>
+<ul class="nav nav-pills mb-4">
+    <li class="nav-item"><a class="nav-link {% if not current_method %}active{% endif %}" href="?{% if current_status %}status={{ current_status }}{% endif %}">All types</a></li>
+    {% for value, label in methods %}
+    <li class="nav-item"><a class="nav-link {% if current_method == value %}active{% endif %}" href="?method={{ value }}{% if current_status %}&status={{ current_status }}{% endif %}">{{ label }}</a></li>
+    {% endfor %}
+</ul>
+
+{% if orders %}
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead><tr><th>#</th><th>Customer</th><th>Type</th><th>Sold from</th><th>Items</th><th>Status</th><th>Date</th></tr></thead>
+        <tbody>
+            {% for o in orders %}
+            <tr data-href="{% url 'sale_detail' o.id %}">
+                <td><a href="{% url 'sale_detail' o.id %}">#{{ o.id }}</a></td>
+                <td>{{ o.customer.name }}</td>
+                <td>{{ o.get_method_display }}</td>
+                <td>{{ o.from_location }}</td>
+                <td>{{ o.line_count }}</td>
+                <td><span class="badge {{ o.badge_class }}">{{ o.get_status_display }}</span></td>
+                <td>{{ o.created_at|date:"d M Y, H:i" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p class="text-muted">No sales here yet.</p>
+{% endif %}
+
+{% endblock %}

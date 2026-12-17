@@ -6,17 +6,19 @@
 <a href="{% url 'transfers' %}" class="text-decoration-none">&larr; All transfers</a>
 
 <div class="d-flex justify-content-between align-items-center mt-2 mb-2">
-    <h1 class="mb-0">Transfer #{{ transfer.id }}</h1>
-    <span id="transfer-status" class="badge fs-6 {{ transfer.badge_class }}">{{ transfer.get_status_display }}</span>
+    <div class="page-title"><span class="page-icon"><i class="bi bi-arrow-left-right"></i></span><div><h1>Transfer #{{ transfer.id }}</h1></div></div>
+    <span id="stage-status" class="badge fs-6 {{ transfer.badge_class }}">{{ transfer.get_status_display }}</span>
 </div>
 <p class="text-muted">
     {{ transfer.from_location }} &rarr; {{ transfer.to_location }} &middot; requested by {{ transfer.created_by.username }}
     {% if transfer.note %}&middot; {{ transfer.note }}{% endif %}
 </p>
 
-<div id="transfer-error" class="alert alert-danger d-none"></div>
+{% include "inventory/_steps.html" with steps=transfer.steps %}
 
-<div id="transfer-actions" class="d-flex gap-2 mb-4"
+<div id="stage-error" class="alert alert-danger d-none"></div>
+
+<div id="stage-actions" class="d-flex gap-2 mb-4"
      data-url="{% url 'transfer_status' transfer.id %}" data-csrf="{{ csrf_token }}">
     {% for a in actions %}
     <button type="button" data-status="{{ a.status }}"
@@ -38,11 +40,11 @@
 </table>
 
 <h5 class="mt-4">History</h5>
-<ul id="transfer-history" class="list-group mb-4">
+<ul id="stage-history" class="list-group mb-4">
     {% for e in transfer.events.all %}
     <li class="list-group-item">{{ e.get_status_display }} by {{ e.user.username }} &middot; {{ e.timestamp|date:"d M Y, H:i" }}</li>
     {% endfor %}
 </ul>
 
-<script src="{% static 'inventory/transfer_detail.js' %}"></script>
+<script src="{% static 'inventory/stage_detail.js' %}"></script>
 {% endblock %}

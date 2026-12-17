@@ -3,7 +3,7 @@
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
 
-<h1 class="mb-4">{{ title }}</h1>
+<div class="page-title"><span class="page-icon"><i class="bi bi-{{ icon }}"></i></span><div><h1>{{ title }}</h1><p class="page-hint">{{ hint }}</p></div></div>
 
 <form method="post">
     {% csrf_token %}

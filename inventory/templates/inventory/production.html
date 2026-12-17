@@ -3,7 +3,7 @@
 {% block content %}
 
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="mb-0">Production</h1>
+    <div class="page-title"><span class="page-icon"><i class="bi bi-scissors"></i></span><div><h1>Production</h1><p class="page-hint">Batches at your partners</p></div></div>
     <div class="d-flex gap-2">
         <a href="{% url 'production_wip' %}" class="btn btn-outline-secondary">Work in progress</a>
         {% if can_edit %}<a href="{% url 'production_new' %}" class="btn btn-primary">New batch</a>{% endif %}

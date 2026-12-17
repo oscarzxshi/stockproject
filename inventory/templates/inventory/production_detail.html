@@ -6,7 +6,7 @@
 <a href="{% url 'production' %}" class="text-decoration-none">&larr; All batches</a>
 
 <div class="d-flex justify-content-between align-items-center mt-2 mb-2">
-    <h1 class="mb-0">Batch #{{ batch.id }}</h1>
+    <div class="page-title"><span class="page-icon"><i class="bi bi-scissors"></i></span><div><h1>Batch #{{ batch.id }}</h1></div></div>
     <span class="badge fs-6 {{ batch.badge_class }}">{{ batch.get_status_display }}</span>
 </div>
 <p class="text-muted">

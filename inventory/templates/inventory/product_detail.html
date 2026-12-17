@@ -4,7 +4,7 @@
 
 <a href="{% url 'products' %}" class="text-decoration-none">&larr; Back to products</a>
 
-<h1 class="mt-2">{{ product.name }}</h1>
+<div class="page-title"><span class="page-icon"><i class="bi bi-tag"></i></span><div><h1>{{ product.name }}</h1></div></div>
 <p class="text-muted">
     {{ product.category }} &middot; Identifier {{ product.identifier }} &middot; Wholesale £{{ product.standard_wholesale_price }}
 </p>

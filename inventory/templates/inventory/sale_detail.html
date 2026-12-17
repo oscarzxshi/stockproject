@@ -1,0 +1,65 @@
+{% extends "inventory/layout.html" %}
+{% load static %}
+{% block title %}Sale #{{ order.id }}{% endblock %}
+{% block content %}
+
+<a href="{% url 'sales' %}" class="text-decoration-none">&larr; All sales</a>
+
+<div class="d-flex justify-content-between align-items-center mt-2 mb-2">
+    <div class="page-title"><span class="page-icon"><i class="bi bi-receipt"></i></span><div><h1>Sale #{{ order.id }}</h1></div></div>
+    <span id="stage-status" class="badge fs-6 {{ order.badge_class }}">{{ order.get_status_display }}</span>
+</div>
+<p class="text-muted mb-1">
+    {{ order.get_method_display }} &middot; {{ order.customer.name }}{% if order.customer.phone %} ({{ order.customer.phone }}){% endif %}
+    &middot; from {{ order.from_location }} &middot; created by {{ order.created_by.username }}
+    {% if order.reference %}&middot; ref {{ order.reference }}{% endif %}
+</p>
+{% if order.method == 'DELIVERY' %}
+<p class="mb-1"><strong>Deliver to:</strong> {{ order.delivery_address }}</p>
+<p class="mb-3"><strong>Carrier:</strong> <span id="carrier-summary">{% if order.carrier_summary %}{{ order.carrier_summary }}{% else %}<span class="text-muted">not handed over yet</span>{% endif %}</span></p>
+{% endif %}
+
+{% include "inventory/_steps.html" with steps=order.steps %}
+
+<div id="stage-error" class="alert alert-danger d-none"></div>
+
+<div id="carrier-form" class="card mb-3 {% if order.status != 'PICKED' or order.method != 'DELIVERY' %}d-none{% endif %}">
+    <div class="card-body">
+        <h6 class="card-title">Carrier details (needed to hand the goods over)</h6>
+        <div class="row g-2">
+            <div class="col-md-6"><input type="text" id="carrier-name" class="form-control" placeholder="Carrier name, e.g. DHL" maxlength="100"></div>
+            <div class="col-md-6"><input type="text" id="tracking-number" class="form-control" placeholder="Tracking number (optional)" maxlength="100"></div>
+        </div>
+    </div>
+</div>
+
+<div id="stage-actions" class="d-flex gap-2 mb-4"
+     data-url="{% url 'sale_status' order.id %}" data-csrf="{{ csrf_token }}">
+    {% for a in actions %}
+    <button type="button" data-status="{{ a.status }}"
+            class="btn {% if a.status == 'CANCELLED' %}btn-outline-danger{% else %}btn-primary{% endif %}">{{ a.label }}</button>
+    {% endfor %}
+</div>
+
+<table class="table align-middle">
+    <thead><tr><th>Item</th><th>SKU</th><th class="text-end">Quantity</th></tr></thead>
+    <tbody>
+        {% for line in order.lines.all %}
+        <tr>
+            <td>{{ line.variant }}</td>
+            <td>{{ line.variant.sku }}</td>
+            <td class="text-end">{{ line.quantity }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<h5 class="mt-4">History</h5>
+<ul id="stage-history" class="list-group mb-4">
+    {% for e in order.events.all %}
+    <li class="list-group-item">{{ e.get_status_display }} by {{ e.user.username }} &middot; {{ e.timestamp|date:"d M Y, H:i" }}</li>
+    {% endfor %}
+</ul>
+
+<script src="{% static 'inventory/stage_detail.js' %}"></script>
+{% endblock %}

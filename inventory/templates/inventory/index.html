@@ -1,17 +1,92 @@
 {% extends "inventory/layout.html" %}
+{% load static %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 
-<h1 class="mb-2">Stock Manager</h1>
-<p class="text-muted mb-4">Signed in as {{ user.username }} ({{ user.get_role_display }}).</p>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+    <div class="page-title"><span class="page-icon"><i class="bi bi-speedometer2"></i></span>
+        <div><h1>Dashboard</h1><p class="page-hint">Signed in as {{ user.username }} ({{ user.get_role_display }})</p></div>
+    </div>
+    <a href="{% url 'sale_new' %}" class="btn btn-primary">New sale</a>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <a href="{% url 'sales' %}" class="kpi kpi-blue">
+            <span class="kpi-value">{{ summary.units_this_week }}</span>
+            <span class="kpi-label">Units sold this week</span>
+        </a>
+    </div>
+    <div class="col-6 col-lg-3">
+        <a href="{% url 'sales' %}?status=PENDING" class="kpi kpi-amber">
+            <span class="kpi-value">{{ summary.to_pick }}</span>
+            <span class="kpi-label">Orders waiting to be picked</span>
+        </a>
+    </div>
+    <div class="col-6 col-lg-3">
+        <a href="{% url 'sales' %}" class="kpi kpi-teal">
+            <span class="kpi-value">{{ summary.open_orders }}</span>
+            <span class="kpi-label">Open orders</span>
+        </a>
+    </div>
+    <div class="col-6 col-lg-3">
+        <a href="{% url 'stock' %}" class="kpi {% if summary.low_stock_count %}kpi-red{% else %}kpi-grey{% endif %}">
+            <span class="kpi-value">{{ summary.low_stock_count }}</span>
+            <span class="kpi-label">Low-stock lines</span>
+        </a>
+    </div>
+</div>
+
+<div class="d-flex flex-wrap gap-2 mb-5">
+    <a href="{% url 'stock' %}" class="btn btn-outline-secondary btn-sm">Stock by location</a>
+    <a href="{% url 'products' %}" class="btn btn-outline-secondary btn-sm">Products</a>
+    <a href="{% url 'receive' %}" class="btn btn-outline-secondary btn-sm">Receive stock</a>
+    <a href="{% url 'transfers' %}" class="btn btn-outline-secondary btn-sm">Transfers</a>
+    <a href="{% url 'production' %}" class="btn btn-outline-secondary btn-sm">Production</a>
+</div>
 
 <div class="row g-3">
-    <div class="col-md-4"><a href="{% url 'stock' %}" class="btn btn-outline-primary w-100 py-3">Stock by location</a></div>
-    <div class="col-md-4"><a href="{% url 'products' %}" class="btn btn-outline-primary w-100 py-3">Products</a></div>
-    <div class="col-md-4"><a href="{% url 'sale' %}" class="btn btn-outline-primary w-100 py-3">Record a sale</a></div>
-    <div class="col-md-4"><a href="{% url 'receive' %}" class="btn btn-outline-primary w-100 py-3">Receive stock</a></div>
-    <div class="col-md-4"><a href="{% url 'transfers' %}" class="btn btn-outline-primary w-100 py-3">Transfers</a></div>
-    <div class="col-md-4"><a href="{% url 'production' %}" class="btn btn-outline-primary w-100 py-3">Production</a></div>
+    <div class="col-lg-7">
+        <div class="card h-100"><div class="card-body">
+            <h5 class="card-title">Units sold per week</h5>
+            {% if has_sales %}
+            <canvas id="chart-weekly" height="140"></canvas>
+            {% else %}<p class="text-muted mb-0">No sales shipped or collected in the last 8 weeks.</p>{% endif %}
+        </div></div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card h-100"><div class="card-body">
+            <h5 class="card-title">Open orders</h5>
+            <canvas id="chart-open" height="200"></canvas>
+        </div></div>
+    </div>
+    <div class="col-lg-7">
+        <div class="card h-100"><div class="card-body">
+            <h5 class="card-title">Top sellers, last 30 days</h5>
+            {% if charts.top.labels %}
+            <canvas id="chart-top" height="160"></canvas>
+            {% else %}<p class="text-muted mb-0">Nothing sold in the last 30 days.</p>{% endif %}
+        </div></div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card h-100"><div class="card-body">
+            <h5 class="card-title">Low stock <small class="text-muted fs-6">({{ low_stock_limit }} or fewer)</small></h5>
+            {% if low_stock %}
+            <table class="table table-sm align-middle mb-0">
+                <thead><tr><th>Item</th><th>Location</th><th class="text-end">Left</th></tr></thead>
+                <tbody>
+                    {% for row in low_stock %}
+                    <tr><td>{{ row.item }}</td><td>{{ row.location }}</td><td class="text-end">{{ row.quantity }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}<p class="text-muted mb-0">Nothing is running low.</p>{% endif %}
+        </div></div>
+    </div>
 </div>
+
+{{ charts|json_script:"chart-data" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script src="{% static 'inventory/dashboard.js' %}"></script>
 
 {% endblock %}
